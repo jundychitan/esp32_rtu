@@ -1,0 +1,118 @@
+/**
+ * config.cpp
+ * ------------------------------------------------------------------
+ * Loading / saving of the device configuration using the ESP32
+ * Preferences (NVS) library.
+ */
+#include "config.h"
+#include <Preferences.h>
+
+DeviceConfig config;
+
+namespace {
+  // NVS namespace and keys (keys must be <= 15 characters)
+  const char* NVS_NAMESPACE = "rtu";
+
+  const char* K_AP_SSID   = "ap_ssid";
+  const char* K_AP_PASS   = "ap_pass";
+  const char* K_STA_SSID  = "sta_ssid";
+  const char* K_STA_PASS  = "sta_pass";
+  const char* K_MQ_HOST   = "mq_host";
+  const char* K_MQ_PORT   = "mq_port";
+  const char* K_MQ_USER   = "mq_user";
+  const char* K_MQ_PASS   = "mq_pass";
+  const char* K_MQ_TOPIC  = "mq_topic";
+  const char* K_T_LOW     = "t_low";
+  const char* K_T_HIGH    = "t_high";
+  const char* K_H_LOW     = "h_low";
+  const char* K_H_HIGH    = "h_high";
+  const char* K_INTERVAL  = "interval";
+
+  Preferences prefs;
+}
+
+namespace ConfigStore {
+
+String macId() {
+  // The eFuse base MAC is the Wi-Fi station MAC. It is stored in the lower
+  // 48 bits, first byte in the least significant position.
+  uint64_t mac = ESP.getEfuseMac();
+  char buf[13];
+  snprintf(buf, sizeof(buf), "%02X%02X%02X%02X%02X%02X",
+           (uint8_t)(mac),       (uint8_t)(mac >> 8),  (uint8_t)(mac >> 16),
+           (uint8_t)(mac >> 24), (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
+  return String(buf);
+}
+
+void load() {
+  const String mac = macId();
+
+  prefs.begin(NVS_NAMESPACE, true);  // read-only
+
+  // Access Point: SSID defaults to the MAC address
+  config.apSsid      = prefs.getString(K_AP_SSID, mac);
+  config.apPassword  = prefs.getString(K_AP_PASS, DEFAULT_AP_PASSWORD);
+
+  // Station: empty SSID means "not configured"
+  config.staSsid     = prefs.getString(K_STA_SSID, "");
+  config.staPassword = prefs.getString(K_STA_PASS, "");
+
+  // MQTT: empty host means "MQTT disabled"
+  config.mqttHost     = prefs.getString(K_MQ_HOST, "");
+  config.mqttPort     = prefs.getUShort(K_MQ_PORT, DEFAULT_MQTT_PORT);
+  config.mqttUser     = prefs.getString(K_MQ_USER, "");
+  config.mqttPassword = prefs.getString(K_MQ_PASS, "");
+  config.mqttTopic    = prefs.getString(K_MQ_TOPIC, "esp32rtu/" + mac);
+
+  // Main program settings
+  config.tempLow         = prefs.getFloat(K_T_LOW,  DEFAULT_TEMP_LOW);
+  config.tempHigh        = prefs.getFloat(K_T_HIGH, DEFAULT_TEMP_HIGH);
+  config.humLow          = prefs.getFloat(K_H_LOW,  DEFAULT_HUM_LOW);
+  config.humHigh         = prefs.getFloat(K_H_HIGH, DEFAULT_HUM_HIGH);
+  config.readIntervalSec = prefs.getUInt(K_INTERVAL, DEFAULT_READ_INTERVAL_S);
+
+  prefs.end();
+
+  // Guard against corrupted / out-of-range values
+  if (config.apSsid.isEmpty()) config.apSsid = mac;
+  if (config.readIntervalSec < MIN_READ_INTERVAL_S ||
+      config.readIntervalSec > MAX_READ_INTERVAL_S) {
+    config.readIntervalSec = DEFAULT_READ_INTERVAL_S;
+  }
+
+  Serial.printf("[CONFIG] Loaded. AP SSID='%s', STA SSID='%s', MQTT host='%s'\n",
+                config.apSsid.c_str(), config.staSsid.c_str(), config.mqttHost.c_str());
+}
+
+void save() {
+  prefs.begin(NVS_NAMESPACE, false);  // read-write
+
+  prefs.putString(K_AP_SSID,  config.apSsid);
+  prefs.putString(K_AP_PASS,  config.apPassword);
+  prefs.putString(K_STA_SSID, config.staSsid);
+  prefs.putString(K_STA_PASS, config.staPassword);
+
+  prefs.putString(K_MQ_HOST,  config.mqttHost);
+  prefs.putUShort(K_MQ_PORT,  config.mqttPort);
+  prefs.putString(K_MQ_USER,  config.mqttUser);
+  prefs.putString(K_MQ_PASS,  config.mqttPassword);
+  prefs.putString(K_MQ_TOPIC, config.mqttTopic);
+
+  prefs.putFloat(K_T_LOW,  config.tempLow);
+  prefs.putFloat(K_T_HIGH, config.tempHigh);
+  prefs.putFloat(K_H_LOW,  config.humLow);
+  prefs.putFloat(K_H_HIGH, config.humHigh);
+  prefs.putUInt(K_INTERVAL, config.readIntervalSec);
+
+  prefs.end();
+  Serial.println("[CONFIG] Saved to NVS");
+}
+
+void factoryReset() {
+  prefs.begin(NVS_NAMESPACE, false);
+  prefs.clear();
+  prefs.end();
+  Serial.println("[CONFIG] Factory reset: all settings erased");
+}
+
+}  // namespace ConfigStore

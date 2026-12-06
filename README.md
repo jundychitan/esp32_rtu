@@ -1,0 +1,102 @@
+# ESP32 RTU: AHT25 temperature/humidity monitor with MQTT
+
+An Arduino sketch for an ESP32 (ESP32-D0WD "ESP32D" dev boards). It:
+
+- runs Wi-Fi in **AP + Station** mode. The Access Point is named after the device MAC address.
+- serves a **web interface** for live readings, device configuration and program settings.
+- reads an **AHT25** sensor at a configurable interval and publishes **JSON over MQTT**.
+- reconnects to Wi-Fi and MQTT automatically.
+
+## Wiring
+
+| AHT25 | ESP32   |
+|-------|---------|
+| VCC   | 3V3     |
+| GND   | GND     |
+| SDA   | GPIO 21 |
+| SCL   | GPIO 22 |
+
+You can change the pins in `esp32_rtu/config.h` (`I2C_SDA_PIN`, `I2C_SCL_PIN`).
+
+## Arduino IDE setup
+
+1. **Add ESP32 board support**
+   - *File → Preferences → Additional boards manager URLs*: add
+     `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
+   - *Tools → Board → Boards Manager*: search **esp32** and install **esp32 by Espressif Systems**.
+2. **Install the libraries** with *Sketch → Include Library → Manage Libraries*:
+   - **Adafruit AHTX0** (if asked, accept *Install all* for Adafruit BusIO and Adafruit Unified Sensor)
+   - **PubSubClient** by Nick O'Leary
+   - **ArduinoJson** by Benoit Blanchon (**version 7.x**)
+3. **Open the sketch**: open `esp32_rtu/esp32_rtu.ino`. The IDE opens all of the module tabs with it.
+4. **Choose the board**: *Tools → Board → esp32 → ESP32 Dev Module*. Then pick the COM/serial port under *Tools → Port*.
+5. Click **Upload**. Open the *Serial Monitor* at **115200 baud** to watch the log.
+
+> If the upload stalls at `Connecting....`, hold the board's **BOOT** button until the upload starts.
+
+## First use
+
+1. After power-up, connect to the Wi-Fi network named after the MAC address, e.g. `A4CF12345678`.
+   The default password is **`12345678`**.
+2. Browse to **http://192.168.4.1**.
+3. On **Device Configuration**:
+   - Click *Scan for networks*, pick your network, enter its password and click *Save & Connect*.
+   - Enter your MQTT server, port, username/password and base topic, then click *Save MQTT*.
+   - You can also change the AP name and password here.
+4. On **Program Settings**, set the temperature/humidity limits and the read interval.
+
+All settings are stored in flash. On later power-ups the device joins the saved Wi-Fi network and MQTT
+server on its own. The Access Point stays on, so the web pages are always available at `192.168.4.1`.
+When the device is on your network, the pages are also at its station IP, which the Monitor page and the
+serial log both show.
+
+> **Why the default password is `12345678`, not `123456`:** WPA2 requires a passphrase of 8 to 63
+> characters. The ESP32 refuses to start an Access Point with a 6-character password, so it would
+> not come up at all. You can change the default in `config.h` (`DEFAULT_AP_PASSWORD`).
+
+## MQTT
+
+| Topic                 | Content                                                         |
+|-----------------------|-----------------------------------------------------------------|
+| `<base>/data`         | JSON reading, published every read interval                     |
+| `<base>/status`       | `online` / `offline` (retained; `offline` is the Last Will)     |
+
+The default base topic is `esp32rtu/<MAC>`. Example payload:
+
+```json
+{
+  "device": "A4CF12345678",
+  "temperature": 24.31,
+  "humidity": 51.20,
+  "temperature_status": "OK",
+  "humidity_status": "HIGH",
+  "limits": {
+    "temperature": {"low": 10, "high": 35},
+    "humidity": {"low": 20, "high": 50}
+  },
+  "interval_s": 10,
+  "rssi": -61,
+  "uptime_s": 1234
+}
+```
+
+The `*_status` fields can be `OK`, `LOW`, `HIGH`, or `SENSOR_ERROR` (when the sensor could not be read).
+
+## Factory reset
+
+You can erase all settings in either of two ways:
+
+- Click *Factory reset* on the Device Configuration page.
+- Hold the **BOOT** button for **5 seconds** while the device is running.
+
+## Code structure
+
+| File                | Responsibility                                          |
+|---------------------|---------------------------------------------------------|
+| `esp32_rtu.ino`     | `setup()` / `loop()`, read interval, BOOT-button reset  |
+| `config.*`          | Defaults, pins, persistent settings (NVS/Preferences)   |
+| `sensor_aht25.*`    | AHT25 initialisation and reading                        |
+| `wifi_manager.*`    | AP + Station mode, auto-reconnect, network scanning     |
+| `mqtt_manager.*`    | MQTT connect/reconnect, Last Will, publishing           |
+| `telemetry.*`       | Builds the JSON payload                                 |
+| `web_ui.*`          | Web server, HTML pages, form handling                   |

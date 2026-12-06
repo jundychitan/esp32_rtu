@@ -1,0 +1,119 @@
+/**
+ * ==================================================================
+ *  ESP32 RTU - AHT25 Temperature / Humidity monitor with MQTT
+ * ==================================================================
+ *
+ *  Board  : ESP32 Dev Module (ESP32-D0WD, "ESP32D")
+ *  Sensor : AHT25 on I2C (SDA = GPIO21, SCL = GPIO22, 3.3 V)
+ *
+ *  Features
+ *   - Wi-Fi in AP + Station mode (WIFI_AP_STA)
+ *       * Access Point name defaults to the device MAC address
+ *       * Saved station network is joined automatically at power-up
+ *   - Web interface (http://192.168.4.1 on the AP, or the station IP)
+ *       * Monitor page   : live readings and connection status
+ *       * Device page    : AP name/password, Wi-Fi scan & join, MQTT
+ *       * Settings page  : temperature/humidity limits, read interval
+ *   - Reads the AHT25 every <interval> seconds and publishes JSON to MQTT
+ *   - Monitors the Wi-Fi and MQTT links and reconnects automatically
+ *   - Hold the BOOT button for 5 s to erase all settings
+ *
+ *  Required libraries (Arduino IDE > Library Manager)
+ *   - Adafruit AHTX0      (by Adafruit, installs Adafruit BusIO + Unified Sensor)
+ *   - PubSubClient        (by Nick O'Leary)
+ *   - ArduinoJson         (by Benoit Blanchon, version 7.x)
+ *
+ *  Source files (all in this sketch folder)
+ *   config.*        persistent configuration (NVS) and defaults
+ *   sensor_aht25.*  AHT25 sensor driver wrapper
+ *   wifi_manager.*  AP + station Wi-Fi handling and scanning
+ *   mqtt_manager.*  MQTT connection, reconnection and publishing
+ *   telemetry.*     JSON payload builder
+ *   web_ui.*        web server and HTML pages
+ * ==================================================================
+ */
+
+#include "config.h"
+#include "sensor_aht25.h"
+#include "wifi_manager.h"
+#include "mqtt_manager.h"
+#include "telemetry.h"
+#include "web_ui.h"
+
+// Time of the last sensor read (0 = read immediately)
+static uint32_t lastReadMs  = 0;
+static bool     firstRead   = true;
+
+// BOOT button long-press tracking
+static uint32_t buttonDownMs = 0;
+
+/**
+ * Read the sensor and publish the result to MQTT.
+ * Called every `config.readIntervalSec` seconds.
+ */
+static void readAndPublish() {
+  Sensor::read();
+
+  const String payload = Telemetry::toJson();
+  Serial.printf("[MAIN] %s\n", payload.c_str());
+  MqttMgr::publishData(payload);
+}
+
+/** Run readAndPublish() whenever the read interval has elapsed. */
+static void handleReadInterval() {
+  // New settings were saved on the web page: take a fresh reading now
+  if (WebUi::takeSettingsChanged()) firstRead = true;
+
+  const uint32_t now        = millis();
+  const uint32_t intervalMs = config.readIntervalSec * 1000UL;
+
+  if (firstRead || now - lastReadMs >= intervalMs) {
+    firstRead  = false;
+    lastReadMs = now;
+    readAndPublish();
+  }
+}
+
+/** Factory reset when the BOOT button is held for RESET_HOLD_MS. */
+static void handleResetButton() {
+  if (digitalRead(RESET_BUTTON_PIN) == LOW) {
+    if (buttonDownMs == 0) buttonDownMs = millis();
+    if (millis() - buttonDownMs >= RESET_HOLD_MS) {
+      Serial.println("[MAIN] BOOT button held - factory reset");
+      ConfigStore::factoryReset();
+      delay(200);
+      ESP.restart();
+    }
+  } else {
+    buttonDownMs = 0;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  Serial.println();
+  Serial.println("=== ESP32 RTU starting ===");
+
+  pinMode(RESET_BUTTON_PIN, INPUT_PULLUP);
+
+  ConfigStore::load();   // 1. settings from flash
+  Sensor::begin();       // 2. AHT25 sensor
+  WifiMgr::begin();      // 3. AP + station (waits briefly for the saved network)
+  MqttMgr::begin();      // 4. MQTT client (connects from loop())
+  WebUi::begin();        // 5. web server
+
+  Serial.printf("[MAIN] Ready. Open http://%s (AP '%s')",
+                WifiMgr::apIp().c_str(), config.apSsid.c_str());
+  if (WifiMgr::staConnected()) Serial.printf(" or http://%s", WifiMgr::staIp().c_str());
+  Serial.println();
+}
+
+void loop() {
+  WebUi::loop();          // serve web clients
+  WifiMgr::loop();        // keep the station link up
+  MqttMgr::loop();        // keep the MQTT link up
+  handleReadInterval();   // periodic read + publish
+  handleResetButton();    // BOOT long-press = factory reset
+  delay(2);               // yield to the Wi-Fi stack
+}

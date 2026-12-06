@@ -1,0 +1,50 @@
+/**
+ * telemetry.cpp
+ * ------------------------------------------------------------------
+ * JSON payload construction.
+ */
+#include "telemetry.h"
+#include "config.h"
+#include "sensor_aht25.h"
+#include "wifi_manager.h"
+
+namespace Telemetry {
+
+void fill(JsonDocument& doc) {
+  const SensorReading& r = Sensor::latest();
+
+  doc["device"] = ConfigStore::macId();
+
+  if (r.valid) {
+    // serialized() keeps exactly two decimals in the JSON output
+    doc["temperature"]        = serialized(String(r.temperature, 2));
+    doc["humidity"]           = serialized(String(r.humidity, 2));
+    doc["temperature_status"] = evaluateLimit(r.temperature, config.tempLow, config.tempHigh);
+    doc["humidity_status"]    = evaluateLimit(r.humidity,    config.humLow,  config.humHigh);
+  } else {
+    doc["temperature"]        = nullptr;
+    doc["humidity"]           = nullptr;
+    doc["temperature_status"] = "SENSOR_ERROR";
+    doc["humidity_status"]    = "SENSOR_ERROR";
+  }
+
+  JsonObject limits = doc["limits"].to<JsonObject>();
+  limits["temperature"]["low"]  = config.tempLow;
+  limits["temperature"]["high"] = config.tempHigh;
+  limits["humidity"]["low"]     = config.humLow;
+  limits["humidity"]["high"]    = config.humHigh;
+
+  doc["interval_s"] = config.readIntervalSec;
+  doc["rssi"]       = WifiMgr::staRssi();
+  doc["uptime_s"]   = millis() / 1000;
+}
+
+String toJson() {
+  JsonDocument doc;
+  fill(doc);
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+}  // namespace Telemetry

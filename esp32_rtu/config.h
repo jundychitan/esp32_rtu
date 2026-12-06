@@ -1,0 +1,100 @@
+/**
+ * config.h
+ * ------------------------------------------------------------------
+ * Compile-time constants (pins, defaults, timing) and the persistent
+ * runtime configuration of the device.
+ *
+ * The runtime configuration lives in the global `config` object and is
+ * stored in the ESP32's NVS flash (via the Preferences library), so it
+ * survives power cycles.
+ */
+#pragma once
+
+#include <Arduino.h>
+
+// ================================================================
+// Hardware
+// ================================================================
+#define I2C_SDA_PIN          21      // AHT25 SDA
+#define I2C_SCL_PIN          22      // AHT25 SCL
+#define RESET_BUTTON_PIN     0       // On-board BOOT button (active LOW)
+#define RESET_HOLD_MS        5000    // Hold BOOT this long => factory reset
+
+// ================================================================
+// Defaults (used on first boot / after factory reset)
+// ================================================================
+// NOTE: WPA2 requires a passphrase of 8..63 characters. The ESP32 refuses
+// to start a soft-AP with a shorter password (e.g. "123456"), so the
+// default is "12345678". Change it here if you need a different default.
+#define DEFAULT_AP_PASSWORD      "12345678"
+
+#define DEFAULT_MQTT_PORT        1883
+#define DEFAULT_TEMP_LOW         10.0f   // °C
+#define DEFAULT_TEMP_HIGH        35.0f   // °C
+#define DEFAULT_HUM_LOW          20.0f   // %RH
+#define DEFAULT_HUM_HIGH         80.0f   // %RH
+#define DEFAULT_READ_INTERVAL_S  10      // seconds
+
+#define MIN_READ_INTERVAL_S      1
+#define MAX_READ_INTERVAL_S      86400   // 24 h
+
+// ================================================================
+// Timing
+// ================================================================
+#define STA_CONNECT_TIMEOUT_MS   15000   // Wait at boot for the saved Wi-Fi
+#define STA_RETRY_INTERVAL_MS    30000   // Retry the saved Wi-Fi this often
+#define MQTT_RETRY_INTERVAL_MS   5000    // Retry the MQTT broker this often
+
+// ================================================================
+// Runtime configuration (persisted in NVS)
+// ================================================================
+struct DeviceConfig {
+  // Access Point (soft-AP) credentials
+  String   apSsid;
+  String   apPassword;
+
+  // Station (client) credentials of the Wi-Fi network to join
+  String   staSsid;
+  String   staPassword;
+
+  // MQTT broker connection parameters
+  String   mqttHost;
+  uint16_t mqttPort;
+  String   mqttUser;
+  String   mqttPassword;
+  String   mqttTopic;      // Base topic: data -> <topic>/data, status -> <topic>/status
+
+  // Main program settings
+  float    tempLow;
+  float    tempHigh;
+  float    humLow;
+  float    humHigh;
+  uint32_t readIntervalSec;
+};
+
+// The one and only configuration instance (defined in config.cpp)
+extern DeviceConfig config;
+
+namespace ConfigStore {
+  /** Load the configuration from NVS, filling in defaults where missing. */
+  void load();
+
+  /** Write the whole configuration to NVS. */
+  void save();
+
+  /** Erase all stored settings (the next boot uses the defaults). */
+  void factoryReset();
+
+  /** Device MAC address as 12 upper-case hex digits, e.g. "A4CF12345678". */
+  String macId();
+}
+
+/**
+ * Compare a value against its lower/upper limits.
+ * @return "LOW", "HIGH" or "OK"
+ */
+inline const char* evaluateLimit(float value, float low, float high) {
+  if (value < low)  return "LOW";
+  if (value > high) return "HIGH";
+  return "OK";
+}

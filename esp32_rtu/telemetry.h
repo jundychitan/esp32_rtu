@@ -1,0 +1,34 @@
+/**
+ * telemetry.h
+ * ------------------------------------------------------------------
+ * Builds the JSON document describing the latest reading. The same
+ * JSON is published over MQTT and used by the web page.
+ *
+ * Example:
+ * {
+ *   "device": "A4CF12345678",
+ *   "temperature": 24.31,
+ *   "humidity": 51.20,
+ *   "temperature_status": "OK",     // "LOW" | "HIGH" | "OK"
+ *   "humidity_status": "OK",
+ *   "limits": {
+ *     "temperature": {"low": 10, "high": 35},
+ *     "humidity":    {"low": 20, "high": 80}
+ *   },
+ *   "interval_s": 10,
+ *   "rssi": -61,
+ *   "uptime_s": 1234
+ * }
+ */
+#pragma once
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+
+namespace Telemetry {
+  /** Fill `doc` with the latest reading, alarm states and limits. */
+  void fill(JsonDocument& doc);
+
+  /** The same data serialised to a String. */
+  String toJson();
+}

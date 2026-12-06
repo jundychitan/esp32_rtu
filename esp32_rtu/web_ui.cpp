@@ -1,0 +1,525 @@
+/**
+ * web_ui.cpp
+ * ------------------------------------------------------------------
+ * Web server, HTML pages and form handlers.
+ */
+#include "web_ui.h"
+#include "config.h"
+#include "sensor_aht25.h"
+#include "wifi_manager.h"
+#include "mqtt_manager.h"
+#include "telemetry.h"
+
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ArduinoJson.h>
+
+namespace {
+
+WebServer server(80);
+
+bool     restartPending  = false;
+uint32_t restartAtMs     = 0;
+bool     settingsChanged = false;
+
+// ================================================================
+// Shared page parts
+// ================================================================
+
+const char PAGE_CSS[] = R"css(
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;margin:0;background:#eef1f5;color:#222}
+header{background:#1f4e79;color:#fff;padding:14px 18px}
+header h1{margin:0;font-size:1.3em}
+header small{opacity:.8}
+main{max-width:760px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:8px;padding:16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.card h2{margin-top:0;font-size:1.1em;color:#1f4e79}
+.grid{display:flex;gap:12px;flex-wrap:wrap}
+.metric{flex:1 1 200px;text-align:center}
+.value{font-size:2.6em;font-weight:bold;margin:6px 0}
+.badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:.85em;font-weight:bold;color:#fff;background:#888}
+.OK{background:#2e8b57}.LOW{background:#1e6fd9}.HIGH{background:#d9381e}.SENSOR_ERROR{background:#888}
+table{width:100%;border-collapse:collapse}
+td{padding:6px 4px;border-bottom:1px solid #eee}
+td:first-child{color:#666;width:45%}
+label{display:block;margin:10px 0 4px;font-weight:bold;font-size:.9em}
+input,select{width:100%;padding:8px;border:1px solid #bbb;border-radius:4px;font-size:1em}
+input[type=checkbox]{width:auto}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.btn{display:inline-block;padding:10px 18px;margin:6px 6px 0 0;border:none;border-radius:4px;background:#1f4e79;color:#fff;font-size:1em;text-decoration:none;cursor:pointer}
+.btn.grey{background:#6c757d}.btn.red{background:#c0392b}
+.msg{padding:10px;border-radius:4px;background:#d4edda;color:#155724;margin:12px 0}
+.msg.err{background:#f8d7da;color:#721c24}
+.hint{color:#666;font-size:.85em}
+#nets div{padding:6px;border-bottom:1px solid #eee;cursor:pointer}
+#nets div:hover{background:#eef4fb}
+)css";
+
+/** Escape text so it can be safely placed inside HTML. */
+String htmlEscape(const String& in) {
+  String out;
+  out.reserve(in.length() + 8);
+  for (size_t i = 0; i < in.length(); i++) {
+    const char c = in[i];
+    switch (c) {
+      case '&':  out += F("&amp;");  break;
+      case '<':  out += F("&lt;");   break;
+      case '>':  out += F("&gt;");   break;
+      case '"':  out += F("&quot;"); break;
+      case '\'': out += F("&#39;");  break;
+      default:   out += c;
+    }
+  }
+  return out;
+}
+
+/** Common page header (HTML head, CSS, title bar). */
+String pageStart(const String& title) {
+  String h;
+  h.reserve(4096);
+  h += F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
+         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+         "<title>");
+  h += htmlEscape(title);
+  h += F("</title><style>");
+  h += PAGE_CSS;
+  h += F("</style></head><body><header><h1>ESP32 RTU &ndash; ");
+  h += htmlEscape(title);
+  h += F("</h1><small>Device ");
+  h += ConfigStore::macId();
+  h += F("</small></header><main>");
+  return h;
+}
+
+String pageEnd() { return F("</main></body></html>"); }
+
+/** Shows a success / error banner for the ?msg= code of a redirect. */
+String messageBanner() {
+  if (!server.hasArg("msg")) return "";
+  const String code = server.arg("msg");
+
+  // Fixed messages only: user input is never echoed back
+  struct { const char* code; const char* text; bool error; } const MESSAGES[] = {
+    {"ap_saved",       "Access Point settings saved. The device is restarting - reconnect to the new AP.", false},
+    {"wifi_saved",     "Wi-Fi settings saved. Connecting... (clients on the AP may briefly disconnect)", false},
+    {"wifi_forgotten", "Saved Wi-Fi network removed.", false},
+    {"mqtt_saved",     "MQTT settings saved. Reconnecting to the broker...", false},
+    {"settings_saved", "Settings saved and applied.", false},
+    {"restarting",     "The device is restarting...", false},
+    {"err_ap_ssid",    "AP name must be 1 to 32 characters.", true},
+    {"err_ap_pass",    "AP password must be 8 to 63 characters (WPA2 requirement).", true},
+    {"err_sta_ssid",   "Please select or type a Wi-Fi network name (max 32 characters).", true},
+    {"err_mqtt_port",  "MQTT port must be between 1 and 65535.", true},
+    {"err_mqtt_topic", "MQTT topic must not be empty and must not contain '+' or '#'.", true},
+    {"err_number",     "All fields must contain valid numbers.", true},
+    {"err_temp",       "Temperature lower limit must be below the upper limit.", true},
+    {"err_hum",        "Humidity limits must be within 0-100 % and lower < upper.", true},
+    {"err_interval",   "Read interval must be between 1 and 86400 seconds.", true},
+  };
+
+  for (const auto& m : MESSAGES) {
+    if (code == m.code) {
+      return String(m.error ? F("<div class='msg err'>") : F("<div class='msg'>")) +
+             m.text + F("</div>");
+    }
+  }
+  return "";
+}
+
+/** Redirect (HTTP 303) to `path`, optionally with a ?msg= code. */
+void redirect(const String& path, const char* msg = nullptr) {
+  String location = path;
+  if (msg) location += String("?msg=") + msg;
+  server.sendHeader("Location", location);
+  server.send(303, "text/plain", "");
+}
+
+/** Schedule a restart so the current HTTP response can still be delivered. */
+void scheduleRestart() {
+  restartPending = true;
+  restartAtMs    = millis() + 1500;
+}
+
+/** Parse a decimal number from a form field. Returns false if invalid. */
+bool parseFloatArg(const char* name, float& out) {
+  String s = server.arg(name);
+  s.trim();
+  if (s.isEmpty()) return false;
+  char* end = nullptr;
+  out = strtof(s.c_str(), &end);
+  return end && *end == '\0' && !isnan(out) && !isinf(out);
+}
+
+/** Parse an unsigned integer from a form field. Returns false if invalid. */
+bool parseUIntArg(const char* name, uint32_t& out) {
+  String s = server.arg(name);
+  s.trim();
+  if (s.isEmpty()) return false;
+  char* end = nullptr;
+  const unsigned long v = strtoul(s.c_str(), &end, 10);
+  if (!end || *end != '\0' || s[0] == '-') return false;
+  out = (uint32_t)v;
+  return true;
+}
+
+// ================================================================
+// Page: Home (live readings)
+// ================================================================
+
+void handleRoot() {
+  String h = pageStart("Monitor");
+  h += F(R"html(
+<div class='card'><h2>Current Readings</h2>
+ <div class='grid'>
+  <div class='metric'>Temperature<div class='value'><span id='t'>--</span> &deg;C</div>
+   <span id='ts' class='badge'>--</span>
+   <div class='hint'>Limits: <span id='tl'></span></div></div>
+  <div class='metric'>Humidity<div class='value'><span id='h'>--</span> %</div>
+   <span id='hs' class='badge'>--</span>
+   <div class='hint'>Limits: <span id='hl'></span></div></div>
+ </div>
+ <p class='hint' style='text-align:center'>Read every <span id='iv'></span> s &middot; last reading <span id='age'>--</span> s ago</p>
+</div>
+<div class='card'><h2>Status</h2><table>
+ <tr><td>Wi-Fi network</td><td id='wifi'>--</td></tr>
+ <tr><td>Station IP</td><td id='ip'>--</td></tr>
+ <tr><td>Signal (RSSI)</td><td id='rssi'>--</td></tr>
+ <tr><td>Access Point</td><td id='ap'>--</td></tr>
+ <tr><td>MQTT</td><td id='mqtt'>--</td></tr>
+ <tr><td>Uptime</td><td id='up'>--</td></tr>
+</table></div>
+<a class='btn' href='/device'>Device Configuration</a>
+<a class='btn' href='/settings'>Program Settings</a>
+<script>
+function $(id){return document.getElementById(id);}
+function badge(el,s){el.textContent=s.replace('_',' ');el.className='badge '+s;}
+function fmtUp(s){var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+ return (d?d+'d ':'')+h+'h '+m+'m '+(s%60)+'s';}
+function refresh(){
+ fetch('/api/data').then(function(r){return r.json();}).then(function(d){
+  $('t').textContent=d.temperature===null?'--':d.temperature.toFixed(1);
+  $('h').textContent=d.humidity===null?'--':d.humidity.toFixed(1);
+  badge($('ts'),d.temperature_status); badge($('hs'),d.humidity_status);
+  $('tl').textContent=d.limits.temperature.low+' .. '+d.limits.temperature.high+' °C';
+  $('hl').textContent=d.limits.humidity.low+' .. '+d.limits.humidity.high+' %';
+  $('iv').textContent=d.interval_s;
+  $('age').textContent=d.reading_age_s===null?'--':d.reading_age_s;
+  $('wifi').textContent=d.wifi.connected?d.wifi.ssid:(d.wifi.ssid?'Connecting to '+d.wifi.ssid+'...':'Not configured');
+  $('ip').textContent=d.wifi.ip||'--';
+  $('rssi').textContent=d.wifi.connected?d.rssi+' dBm':'--';
+  $('ap').textContent=d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')';
+  $('mqtt').textContent=d.mqtt;
+  $('up').textContent=fmtUp(d.uptime_s);
+ }).catch(function(){});
+}
+refresh(); setInterval(refresh,2000);
+</script>
+)html");
+  h += pageEnd();
+  server.send(200, "text/html", h);
+}
+
+/** JSON for the home page: telemetry + connection status. */
+void handleApiData() {
+  JsonDocument doc;
+  Telemetry::fill(doc);
+
+  const SensorReading& r = Sensor::latest();
+  if (r.valid) doc["reading_age_s"] = (millis() - r.timestampMs) / 1000;
+  else         doc["reading_age_s"] = nullptr;
+
+  JsonObject wifi = doc["wifi"].to<JsonObject>();
+  wifi["ssid"]      = config.staSsid;
+  wifi["connected"] = WifiMgr::staConnected();
+  wifi["ip"]        = WifiMgr::staIp();
+  wifi["ap_ssid"]   = config.apSsid;
+  wifi["ap_ip"]     = WifiMgr::apIp();
+  doc["mqtt"]       = MqttMgr::stateText();
+
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+// ================================================================
+// Page: Device configuration
+// ================================================================
+
+void handleDevicePage() {
+  String h = pageStart("Device Configuration");
+  h += messageBanner();
+
+  // ---- Access Point ----
+  h += F("<div class='card'><h2>Access Point</h2><form method='POST' action='/save/ap'>"
+         "<label>AP name (SSID)</label><input name='ap_ssid' maxlength='32' required value='");
+  h += htmlEscape(config.apSsid);
+  h += F("'><label>AP password</label>"
+         "<input name='ap_pass' type='password' maxlength='63' placeholder='Leave blank to keep current'>"
+         "<p class='hint'>8-63 characters. The device restarts after saving.</p>"
+         "<button class='btn' type='submit'>Save AP</button></form></div>");
+
+  // ---- Station Wi-Fi ----
+  h += F("<div class='card'><h2>Wi-Fi Network (Station)</h2><p>Status: <b>");
+  if (config.staSsid.isEmpty())        h += F("Not configured");
+  else if (WifiMgr::staConnected())    h += "Connected to " + htmlEscape(config.staSsid) + " (" + WifiMgr::staIp() + ")";
+  else                                 h += "Not connected (" + htmlEscape(config.staSsid) + ")";
+  h += F("</b></p><button class='btn grey' type='button' onclick='scan()'>Scan for networks</button>"
+         "<div id='nets' class='hint'></div>"
+         "<form method='POST' action='/save/wifi'>"
+         "<label>Network name (SSID)</label><input id='sta_ssid' name='sta_ssid' maxlength='32' required value='");
+  h += htmlEscape(config.staSsid);
+  h += F("'><label>Password</label>"
+         "<input id='sta_pass' name='sta_pass' type='password' maxlength='63' placeholder='Leave blank to keep current (same network)'>"
+         "<button class='btn' type='submit'>Save &amp; Connect</button></form>"
+         "<form method='POST' action='/save/wifi' onsubmit=\"return confirm('Forget the saved Wi-Fi network?')\">"
+         "<input type='hidden' name='forget' value='1'>"
+         "<button class='btn red' type='submit'>Forget network</button></form></div>");
+
+  // ---- MQTT ----
+  h += F("<div class='card'><h2>MQTT Server</h2><p>Status: <b>");
+  h += MqttMgr::stateText();
+  h += F("</b></p><form method='POST' action='/save/mqtt'>"
+         "<div class='row'><div><label>Server address</label><input name='mq_host' maxlength='127' placeholder='e.g. 192.168.1.10 or broker.example.com' value='");
+  h += htmlEscape(config.mqttHost);
+  h += F("'></div><div style='flex:0 0 110px'><label>Port</label><input name='mq_port' type='number' min='1' max='65535' value='");
+  h += String(config.mqttPort);
+  h += F("'></div></div><label>Username</label><input name='mq_user' maxlength='63' value='");
+  h += htmlEscape(config.mqttUser);
+  h += F("'><label>Password</label><input name='mq_pass' type='password' maxlength='63' placeholder='Leave blank to keep current'>"
+         "<label><input type='checkbox' name='mq_clear' value='1'> Clear stored password</label>"
+         "<label>Base topic</label><input name='mq_topic' maxlength='100' required value='");
+  h += htmlEscape(config.mqttTopic);
+  h += F("'><p class='hint'>Readings are published to <i>&lt;base topic&gt;/data</i>, online/offline "
+         "to <i>&lt;base topic&gt;/status</i>. Leave the server empty to disable MQTT.</p>"
+         "<button class='btn' type='submit'>Save MQTT</button></form></div>");
+
+  // ---- System ----
+  h += F("<div class='card'><h2>System</h2>"
+         "<form method='POST' action='/restart' style='display:inline'>"
+         "<button class='btn grey' type='submit'>Restart</button></form>"
+         "<form method='POST' action='/factory-reset' style='display:inline' "
+         "onsubmit=\"return confirm('Erase ALL settings and restart?')\">"
+         "<button class='btn red' type='submit'>Factory reset</button></form>"
+         "<p class='hint'>Factory reset is also possible by holding the BOOT button for 5 seconds.</p></div>"
+         "<a class='btn' href='/'>&larr; Back to Monitor</a>");
+
+  // ---- Scan script ----
+  h += F(R"html(
+<script>
+function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+function pick(ssid){document.getElementById('sta_ssid').value=ssid;document.getElementById('sta_pass').focus();}
+function poll(){
+ fetch('/api/scan').then(function(r){return r.json();}).then(function(d){
+  var box=document.getElementById('nets');
+  if(d.status==='scanning'){setTimeout(poll,1000);return;}
+  if(d.status!=='done'||!d.networks.length){box.textContent='No networks found.';return;}
+  box.innerHTML='';
+  d.networks.forEach(function(n){
+   var el=document.createElement('div');
+   el.innerHTML=esc(n.ssid)+' &nbsp; <small>'+n.rssi+' dBm'+(n.secure?' &#128274;':'')+'</small>';
+   el.onclick=function(){pick(n.ssid);};
+   box.appendChild(el);
+  });
+ }).catch(function(){setTimeout(poll,1500);});
+}
+function scan(){
+ document.getElementById('nets').textContent='Scanning...';
+ fetch('/api/scan?start=1').then(function(){setTimeout(poll,1500);});
+}
+</script>
+)html");
+  h += pageEnd();
+  server.send(200, "text/html", h);
+}
+
+void handleApiScan() {
+  if (server.hasArg("start")) WifiMgr::startScan();
+  server.send(200, "application/json", WifiMgr::scanResultsJson());
+}
+
+void handleSaveAp() {
+  String ssid = server.arg("ap_ssid");
+  ssid.trim();
+  const String pass = server.arg("ap_pass");
+
+  if (ssid.isEmpty() || ssid.length() > 32)                 return redirect("/device", "err_ap_ssid");
+  if (!pass.isEmpty() && (pass.length() < 8 || pass.length() > 63))
+                                                            return redirect("/device", "err_ap_pass");
+
+  config.apSsid = ssid;
+  if (!pass.isEmpty()) config.apPassword = pass;  // blank = keep current
+  ConfigStore::save();
+
+  redirect("/device", "ap_saved");
+  scheduleRestart();  // the AP restarts with the new credentials
+}
+
+void handleSaveWifi() {
+  // "Forget network" button
+  if (server.hasArg("forget")) {
+    config.staSsid     = "";
+    config.staPassword = "";
+    ConfigStore::save();
+    WifiMgr::requestStaReconnect();
+    return redirect("/device", "wifi_forgotten");
+  }
+
+  String ssid = server.arg("sta_ssid");
+  ssid.trim();
+  const String pass = server.arg("sta_pass");
+
+  if (ssid.isEmpty() || ssid.length() > 32) return redirect("/device", "err_sta_ssid");
+
+  // Blank password keeps the stored one only when the network is unchanged;
+  // for a different network a blank password means "open network".
+  if (ssid != config.staSsid || !pass.isEmpty()) config.staPassword = pass;
+  config.staSsid = ssid;
+  ConfigStore::save();
+
+  WifiMgr::requestStaReconnect();
+  redirect("/device", "wifi_saved");
+}
+
+void handleSaveMqtt() {
+  String host = server.arg("mq_host");
+  host.trim();
+  String topic = server.arg("mq_topic");
+  topic.trim();
+  while (topic.endsWith("/")) topic.remove(topic.length() - 1);
+
+  uint32_t port = 0;
+  if (!parseUIntArg("mq_port", port) || port < 1 || port > 65535)
+    return redirect("/device", "err_mqtt_port");
+  if (topic.isEmpty() || topic.indexOf('+') >= 0 || topic.indexOf('#') >= 0)
+    return redirect("/device", "err_mqtt_topic");
+
+  config.mqttHost  = host;
+  config.mqttPort  = (uint16_t)port;
+  config.mqttUser  = server.arg("mq_user");
+  config.mqttTopic = topic;
+  if (server.hasArg("mq_clear"))           config.mqttPassword = "";
+  else if (!server.arg("mq_pass").isEmpty()) config.mqttPassword = server.arg("mq_pass");
+  ConfigStore::save();
+
+  MqttMgr::reconfigure();
+  redirect("/device", "mqtt_saved");
+}
+
+void handleRestart() {
+  redirect("/device", "restarting");
+  scheduleRestart();
+}
+
+void handleFactoryReset() {
+  ConfigStore::factoryReset();
+  server.send(200, "text/html",
+              pageStart("Factory Reset") +
+              F("<div class='msg'>All settings erased. The device is restarting with "
+                "default settings; reconnect to its default Access Point.</div>") +
+              pageEnd());
+  scheduleRestart();
+}
+
+// ================================================================
+// Page: Program settings
+// ================================================================
+
+void handleSettingsPage() {
+  String h = pageStart("Program Settings");
+  h += messageBanner();
+  h += F("<div class='card'><h2>Limits &amp; Read Interval</h2><form method='POST' action='/save/settings'>"
+         "<div class='row'><div><label>Temperature lower limit (&deg;C)</label>"
+         "<input name='t_low' type='number' step='0.1' required value='");
+  h += String(config.tempLow, 1);
+  h += F("'></div><div><label>Temperature upper limit (&deg;C)</label>"
+         "<input name='t_high' type='number' step='0.1' required value='");
+  h += String(config.tempHigh, 1);
+  h += F("'></div></div><div class='row'><div><label>Humidity lower limit (%)</label>"
+         "<input name='h_low' type='number' step='0.1' min='0' max='100' required value='");
+  h += String(config.humLow, 1);
+  h += F("'></div><div><label>Humidity upper limit (%)</label>"
+         "<input name='h_high' type='number' step='0.1' min='0' max='100' required value='");
+  h += String(config.humHigh, 1);
+  h += F("'></div></div><label>Read interval (seconds)</label>"
+         "<input name='interval' type='number' min='1' max='86400' required value='");
+  h += String(config.readIntervalSec);
+  h += F("'><p class='hint'>Readings outside the limits are flagged as LOW / HIGH on the "
+         "web page and in the MQTT payload.</p>"
+         "<button class='btn' type='submit'>Save Settings</button></form></div>"
+         "<a class='btn' href='/'>&larr; Back to Monitor</a>");
+  h += pageEnd();
+  server.send(200, "text/html", h);
+}
+
+void handleSaveSettings() {
+  float tLow, tHigh, hLow, hHigh;
+  uint32_t interval;
+
+  if (!parseFloatArg("t_low", tLow) || !parseFloatArg("t_high", tHigh) ||
+      !parseFloatArg("h_low", hLow) || !parseFloatArg("h_high", hHigh) ||
+      !parseUIntArg("interval", interval)) {
+    return redirect("/settings", "err_number");
+  }
+  if (tLow >= tHigh)                                    return redirect("/settings", "err_temp");
+  if (hLow < 0 || hHigh > 100 || hLow >= hHigh)         return redirect("/settings", "err_hum");
+  if (interval < MIN_READ_INTERVAL_S || interval > MAX_READ_INTERVAL_S)
+                                                        return redirect("/settings", "err_interval");
+
+  config.tempLow         = tLow;
+  config.tempHigh        = tHigh;
+  config.humLow          = hLow;
+  config.humHigh         = hHigh;
+  config.readIntervalSec = interval;
+  ConfigStore::save();
+
+  settingsChanged = true;  // the main loop restarts its read timer
+  redirect("/settings", "settings_saved");
+}
+
+}  // namespace
+
+// ================================================================
+// Public interface
+// ================================================================
+namespace WebUi {
+
+void begin() {
+  server.on("/",              HTTP_GET,  handleRoot);
+  server.on("/api/data",      HTTP_GET,  handleApiData);
+  server.on("/api/scan",      HTTP_GET,  handleApiScan);
+
+  server.on("/device",        HTTP_GET,  handleDevicePage);
+  server.on("/save/ap",       HTTP_POST, handleSaveAp);
+  server.on("/save/wifi",     HTTP_POST, handleSaveWifi);
+  server.on("/save/mqtt",     HTTP_POST, handleSaveMqtt);
+  server.on("/restart",       HTTP_POST, handleRestart);
+  server.on("/factory-reset", HTTP_POST, handleFactoryReset);
+
+  server.on("/settings",      HTTP_GET,  handleSettingsPage);
+  server.on("/save/settings", HTTP_POST, handleSaveSettings);
+
+  // Anything else goes to the home page
+  server.onNotFound([]() { redirect("/"); });
+
+  server.begin();
+  Serial.println("[WEB] Server started on port 80");
+}
+
+void loop() {
+  server.handleClient();
+
+  if (restartPending && (int32_t)(millis() - restartAtMs) >= 0) {
+    Serial.println("[SYSTEM] Restarting...");
+    delay(100);
+    ESP.restart();
+  }
+}
+
+bool takeSettingsChanged() {
+  const bool changed = settingsChanged;
+  settingsChanged = false;
+  return changed;
+}
+
+}  // namespace WebUi
