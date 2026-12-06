@@ -94,6 +94,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
 {
   "mac": "A4:CF:12:34:56:78",
   "device": "A4CF12345678",
+  "ip": "192.168.1.50",
   "location": "Server room 2",
   "temperature": 24.31,
   "humidity": 51.20,
@@ -113,6 +114,10 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
 after a factory reset or a change of AP name, so the backend can use it to identify and enrol sensors.
 It is also shown on the Monitor page and in the page header. `device` is the same MAC without colons,
 kept for compatibility.
+
+`ip` is the device's current address on your Wi-Fi network, assigned by the router. It can change when
+the device reconnects or the DHCP lease expires, so identify sensors by `mac`, not `ip`. Every reading
+carries the IP the device has at that moment.
 
 The `*_status` fields can be `OK`, `LOW`, `HIGH`, or `SENSOR_ERROR` (when the sensor could not be read).
 
