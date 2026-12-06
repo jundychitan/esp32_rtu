@@ -59,7 +59,7 @@ You can change the pins in `esp32_rtu/config.h` (`I2C_SDA_PIN`, `I2C_SCL_PIN`).
    - Click *Scan for networks*, pick your network, enter its password and click *Save & Connect*.
    - Enter your MQTT server, port, username/password and base topic, then click *Save MQTT*.
    - You can also change the AP name and password here.
-4. On **Program Settings**, set the temperature/humidity limits and the read interval.
+4. On **Program Settings**, set the sensor location, the temperature/humidity limits and the read interval.
 
 All settings are stored in flash. On later power-ups the device joins the saved Wi-Fi network and MQTT
 server on its own. The Access Point stays on, so the web pages are always available at `192.168.4.1`.
@@ -82,6 +82,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
 ```json
 {
   "device": "A4CF12345678",
+  "location": "Server room 2",
   "temperature": 24.31,
   "humidity": 51.20,
   "temperature_status": "OK",
@@ -116,3 +117,4 @@ You can erase all settings in either of two ways:
 | `mqtt_manager.*`    | MQTT connect/reconnect, Last Will, publishing           |
 | `telemetry.*`       | Builds the JSON payload                                 |
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
+| `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |

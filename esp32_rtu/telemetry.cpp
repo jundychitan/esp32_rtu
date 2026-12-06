@@ -13,7 +13,8 @@ namespace Telemetry {
 void fill(JsonDocument& doc) {
   const SensorReading& r = Sensor::latest();
 
-  doc["device"] = ConfigStore::macId();
+  doc["device"]   = ConfigStore::macId();
+  doc["location"] = config.location;
 
   // Mark generated test data so it cannot be mistaken for real readings
   if (Sensor::isSimulated()) doc["simulated"] = true;

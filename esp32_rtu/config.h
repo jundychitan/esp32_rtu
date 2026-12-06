@@ -46,6 +46,7 @@
 
 #define MIN_READ_INTERVAL_S      1
 #define MAX_READ_INTERVAL_S      86400   // 24 h
+#define MAX_LOCATION_LEN         64      // characters
 
 // ================================================================
 // Timing
@@ -74,6 +75,7 @@ struct DeviceConfig {
   String   mqttTopic;      // Base topic: data -> <topic>/data, status -> <topic>/status
 
   // Main program settings
+  String   location;       // Where the sensor is installed, e.g. "Server room 2"
   float    tempLow;
   float    tempHigh;
   float    humLow;
