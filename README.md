@@ -70,6 +70,17 @@ serial log both show.
 > characters. The ESP32 refuses to start an Access Point with a 6-character password, so it would
 > not come up at all. You can change the default in `config.h` (`DEFAULT_AP_PASSWORD`).
 
+## Trend charts
+
+The Monitor page shows two line charts, one for temperature and one for humidity, with the configured
+limits drawn as dashed lines. Hover over a chart, or tap it on a phone, to see both values at that time.
+*Show data table* lists the latest 20 readings.
+
+The device keeps the last **360 readings** in RAM. That is one hour at the default 10-second interval.
+The history starts empty after each restart. To keep more readings, change `HISTORY_SIZE` in
+`history.h`; each reading uses 8 bytes. The charts show times in your browser's clock, because the
+device itself doesn't keep a real-time clock.
+
 ## MQTT
 
 | Topic                 | Content                                                         |
@@ -116,5 +127,6 @@ You can erase all settings in either of two ways:
 | `wifi_manager.*`    | AP + Station mode, auto-reconnect, network scanning     |
 | `mqtt_manager.*`    | MQTT connect/reconnect, Last Will, publishing           |
 | `telemetry.*`       | Builds the JSON payload                                 |
+| `history.*`         | Last 360 readings in RAM for the trend charts           |
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
 | `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |

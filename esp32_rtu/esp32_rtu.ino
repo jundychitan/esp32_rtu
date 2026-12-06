@@ -29,6 +29,7 @@
  *   wifi_manager.*  AP + station Wi-Fi handling and scanning
  *   mqtt_manager.*  MQTT connection, reconnection and publishing
  *   telemetry.*     JSON payload builder
+ *   history.*       recent readings for the trend charts
  *   web_ui.*        web server and HTML pages
  * ==================================================================
  */
@@ -38,6 +39,7 @@
 #include "wifi_manager.h"
 #include "mqtt_manager.h"
 #include "telemetry.h"
+#include "history.h"
 #include "web_ui.h"
 
 // Time of the last sensor read (0 = read immediately)
@@ -53,6 +55,7 @@ static uint32_t buttonDownMs = 0;
  */
 static void readAndPublish() {
   Sensor::read();
+  History::add(Sensor::latest());   // for the trend charts
 
   const String payload = Telemetry::toJson();
   Serial.printf("[MAIN] %s\n", payload.c_str());

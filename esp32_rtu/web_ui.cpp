@@ -10,6 +10,7 @@
 #include "mqtt_manager.h"
 #include "telemetry.h"
 #include "logo.h"
+#include "history.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -56,6 +57,14 @@ input[type=checkbox]{width:auto}
 .hint{color:#666;font-size:.85em}
 .sim{padding:10px;border-radius:4px;background:#fff3cd;color:#856404;margin:12px 0;display:none}
 #nets div{padding:6px;border-bottom:1px solid #eee;cursor:pointer}
+.trend{position:relative}
+.ctitle{font-weight:bold;font-size:.9em;color:#333;margin:10px 0 2px}
+.chart svg{width:100%;display:block;touch-action:pan-y}
+.chart text{font-size:11px;fill:#666}
+.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid #ccc;border-radius:4px;padding:6px 8px;font-size:.85em;color:#222;box-shadow:0 2px 6px rgba(0,0,0,.15);display:none;white-space:nowrap;z-index:2}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+details{margin-top:10px}summary{cursor:pointer;color:#1f4e79}
+#tbl td{text-align:right}#tbl td:first-child{text-align:left;width:auto}
 #nets div:hover{background:#eef4fb}
 )css";
 
@@ -204,6 +213,15 @@ void handleRoot() {
  </div>
  <p class='hint' style='text-align:center'>Read every <span id='iv'></span> s &middot; last reading <span id='age'>--</span> s ago</p>
 </div>
+<div class='card trend' id='trend'><h2>Trends</h2>
+ <p class='hint' id='tnote'>Collecting readings...</p>
+ <div class='chart'><div class='ctitle'>Temperature (&deg;C)</div><svg id='ct' height='170' role='img' aria-label='Temperature trend'></svg></div>
+ <div class='chart'><div class='ctitle'>Humidity (%)</div><svg id='ch' height='170' role='img' aria-label='Humidity trend'></svg></div>
+ <div id='tip' class='tip'></div>
+ <details><summary>Show data table (latest 20 readings)</summary>
+  <table id='tbl'><thead><tr><td>Time</td><td>Temperature (&deg;C)</td><td>Humidity (%)</td></tr></thead><tbody></tbody></table>
+ </details>
+</div>
 <div class='card'><h2>Status</h2><table>
  <tr><td>Wi-Fi network</td><td id='wifi'>--</td></tr>
  <tr><td>Station IP</td><td id='ip'>--</td></tr>
@@ -236,8 +254,131 @@ function refresh(){
   $('ap').textContent=d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')';
   $('mqtt').textContent=d.mqtt;
   $('up').textContent=fmtUp(d.uptime_s);
+  H.lim=d.limits; H.sim=!!d.simulated;
+  if(d.reading_ts!==H.ts){H.ts=d.reading_ts;loadHistory();}
  }).catch(function(){});
 }
+
+/* ---------------- Trend charts ----------------
+ * Two single-series line charts sharing one time axis (never two y-scales
+ * on one chart). Dashed lines mark the configured limits. Hovering either
+ * chart shows a crosshair on both with a tooltip listing both values.
+ */
+var H={pts:[],now:0,at:0,lim:null,ts:-1,sim:false};
+var SERIES=[
+ {id:'ct',idx:1,name:'Temperature',unit:' \u00B0C',color:'#f47230',lim:'temperature'},
+ {id:'ch',idx:2,name:'Humidity',unit:' %',color:'#257de0',lim:'humidity'}];
+var NS='http://www.w3.org/2000/svg', G={};
+
+function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function txt(s,a,p){var e=el('text',a,p);e.textContent=s;return e;}
+/* Device uptime (s) -> wall-clock Date in the browser */
+function wall(ts){return new Date(H.at-(H.now-ts)*1000);}
+function clock(d,sec){return d.toTimeString().substr(0,sec?8:5);}
+function niceTicks(lo,hi,n){
+ var span=hi-lo||1,step=Math.pow(10,Math.floor(Math.log10(span/n))),r=span/n/step;
+ if(r>=7.5)step*=10;else if(r>=3.5)step*=5;else if(r>=1.5)step*=2;
+ var t=[];for(var v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)t.push(+v.toFixed(6));return t;}
+
+function loadHistory(){
+ fetch('/api/history').then(function(r){return r.json();}).then(function(d){
+  H.pts=d.points;H.now=d.now;H.at=Date.now();drawAll();
+ }).catch(function(){});
+}
+
+function drawAll(){
+ if(!H.lim)return;
+ var n=H.pts.length;
+ $('tnote').textContent=n<2?'Collecting readings... the chart appears after two readings.':
+  (H.sim?'SIMULATED DATA \u00B7 ':'')+'Last '+n+' readings ('+
+  Math.round((H.pts[n-1][0]-H.pts[0][0])/60)+' min). History is kept in device memory and cleared on restart.';
+ SERIES.forEach(drawChart);
+ fillTable();
+}
+
+function drawChart(s){
+ var svg=$(s.id);while(svg.firstChild)svg.removeChild(svg.firstChild);
+ var W=svg.clientWidth||600,Hh=170,m={l:36,r:58,t:10,b:22},pw=W-m.l-m.r,ph=Hh-m.t-m.b;
+ svg.setAttribute('viewBox','0 0 '+W+' '+Hh);
+ var pts=H.pts,lim=H.lim[s.lim];
+ if(pts.length<2)return;
+
+ // Y domain: the data plus both limits, padded
+ var lo=lim.low,hi=lim.high;
+ pts.forEach(function(p){var v=p[s.idx];if(v!==null){lo=Math.min(lo,v);hi=Math.max(hi,v);}});
+ var pad=(hi-lo)*0.08||1;lo-=pad;hi+=pad;
+ var t0=pts[0][0],t1=pts[pts.length-1][0];
+ var X=function(t){return m.l+(t-t0)/(t1-t0||1)*pw;}, Y=function(v){return m.t+(hi-v)/(hi-lo)*ph;};
+
+ // Recessive grid and y labels
+ niceTicks(lo,hi,4).forEach(function(v){
+  el('line',{x1:m.l,x2:m.l+pw,y1:Y(v),y2:Y(v),stroke:'#e6e6e6','stroke-width':1},svg);
+  txt(v,{x:m.l-6,y:Y(v)+4,'text-anchor':'end'},svg);
+ });
+ // Time labels (local clock time of the browser)
+ var showSec=(t1-t0)<300;
+ for(var i=0;i<=3;i++){
+  var t=t0+(t1-t0)*i/3;
+  txt(clock(wall(t),showSec),{x:X(t),y:Hh-6,'text-anchor':i==0?'start':(i==3?'end':'middle')},svg);
+ }
+ // Limit reference lines
+ [['High',lim.high],['Low',lim.low]].forEach(function(l){
+  el('line',{x1:m.l,x2:m.l+pw,y1:Y(l[1]),y2:Y(l[1]),stroke:'#8c8c8c','stroke-width':1,'stroke-dasharray':'4 3'},svg);
+  txt(l[0]+' '+l[1],{x:m.l+pw+6,y:Y(l[1])+4},svg);
+ });
+ // Data line, broken at failed readings
+ var d='',pen=false;
+ pts.forEach(function(p){var v=p[s.idx];
+  if(v===null){pen=false;return;}
+  d+=(pen?'L':'M')+X(p[0]).toFixed(1)+','+Y(v).toFixed(1);pen=true;});
+ el('path',{d:d,fill:'none',stroke:s.color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg);
+ // Latest point
+ var last=pts[pts.length-1];
+ if(last[s.idx]!==null)el('circle',{cx:X(last[0]),cy:Y(last[s.idx]),r:4,fill:s.color,stroke:'#fff','stroke-width':2},svg);
+
+ // Hover layer: crosshair + dot, hidden until the pointer is over a chart
+ var cross=el('line',{y1:m.t,y2:m.t+ph,stroke:'#555','stroke-width':1,visibility:'hidden'},svg);
+ var dot=el('circle',{r:4,fill:s.color,stroke:'#fff','stroke-width':2,visibility:'hidden'},svg);
+ var hit=el('rect',{x:m.l,y:0,width:pw,height:Hh,fill:'transparent'},svg);
+ hit.addEventListener('pointermove',function(e){hover(e,s.id);});
+ hit.addEventListener('pointerdown',function(e){hover(e,s.id);});   // tap on phones
+ hit.addEventListener('pointerleave',unhover);
+ G[s.id]={X:X,Y:Y,t0:t0,t1:t1,m:m,pw:pw,cross:cross,dot:dot};
+}
+
+function hover(e,id){
+ var g=G[id],r=$(id).getBoundingClientRect(),pts=H.pts;
+ var t=g.t0+(e.clientX-r.left-g.m.l)/g.pw*(g.t1-g.t0);
+ // Nearest reading to the pointer
+ var best=0;for(var i=1;i<pts.length;i++)if(Math.abs(pts[i][0]-t)<Math.abs(pts[best][0]-t))best=i;
+ var p=pts[best],html='<b>'+clock(wall(p[0]),true)+'</b>';
+ SERIES.forEach(function(s){
+  var c=G[s.id];if(!c)return;var x=c.X(p[0]),v=p[s.idx];
+  c.cross.setAttribute('x1',x);c.cross.setAttribute('x2',x);c.cross.setAttribute('visibility','visible');
+  if(v!==null){c.dot.setAttribute('cx',x);c.dot.setAttribute('cy',c.Y(v));c.dot.setAttribute('visibility','visible');}
+  else c.dot.setAttribute('visibility','hidden');
+  html+='<br><span class="sw" style="background:'+s.color+'"></span>'+s.name+': '+(v===null?'no reading':v.toFixed(2)+s.unit);
+ });
+ var tip=$('tip'),box=$('trend').getBoundingClientRect();
+ tip.innerHTML=html;tip.style.display='block';
+ var left=e.clientX-box.left+14;
+ if(left+tip.offsetWidth>box.width-8)left=e.clientX-box.left-tip.offsetWidth-14;
+ tip.style.left=left+'px';tip.style.top=Math.max(0,e.clientY-box.top-tip.offsetHeight-10)+'px';
+}
+function unhover(){
+ $('tip').style.display='none';
+ for(var k in G){G[k].cross.setAttribute('visibility','hidden');G[k].dot.setAttribute('visibility','hidden');}
+}
+
+function fillTable(){
+ var b=$('tbl').tBodies[0],rows='',pts=H.pts;
+ for(var i=pts.length-1;i>=Math.max(0,pts.length-20);i--){var p=pts[i];
+  rows+='<tr><td>'+clock(wall(p[0]),true)+'</td><td>'+(p[1]===null?'--':p[1].toFixed(2))+
+        '</td><td>'+(p[2]===null?'--':p[2].toFixed(2))+'</td></tr>';}
+ b.innerHTML=rows;
+}
+
+window.addEventListener('resize',drawAll);
 refresh(); setInterval(refresh,2000);
 </script>
 )html");
@@ -251,6 +392,7 @@ void handleApiData() {
   Telemetry::fill(doc);
 
   const SensorReading& r = Sensor::latest();
+  doc["reading_ts"] = r.timestampMs / 1000;   // changes when a new reading arrives
   if (r.valid) doc["reading_age_s"] = (millis() - r.timestampMs) / 1000;
   else         doc["reading_age_s"] = nullptr;
 
@@ -522,6 +664,9 @@ void begin() {
   server.on("/logo.png",      HTTP_GET,  handleLogo);
   server.on("/api/data",      HTTP_GET,  handleApiData);
   server.on("/api/scan",      HTTP_GET,  handleApiScan);
+  server.on("/api/history",   HTTP_GET,  []() {
+    server.send(200, "application/json", History::toJson());
+  });
 
   server.on("/device",        HTTP_GET,  handleDevicePage);
   server.on("/save/ap",       HTTP_POST, handleSaveAp);
