@@ -52,7 +52,8 @@ namespace MqttMgr {
 
 void begin() {
   clientId = "esp32rtu-" + ConfigStore::macId();
-  mqtt.setBufferSize(512);   // room for the JSON payload
+  // Room for the JSON payload (~400 bytes with a long location) plus topic
+  mqtt.setBufferSize(1024);
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(5);
   reconfigure();

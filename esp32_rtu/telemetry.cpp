@@ -13,6 +13,9 @@ namespace Telemetry {
 void fill(JsonDocument& doc) {
   const SensorReading& r = Sensor::latest();
 
+  // Sensor identity for the backend (enrollment / lookup). The MAC is the
+  // factory-programmed, unique address of the chip and never changes.
+  doc["mac"]      = ConfigStore::macAddress();
   doc["device"]   = ConfigStore::macId();
   doc["location"] = config.location;
 

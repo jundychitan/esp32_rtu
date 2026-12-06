@@ -100,8 +100,8 @@ String pageStart(const String& title) {
          "<a href='/'><img src='/logo.png' alt='DEC logo' width='80' height='64'></a>"
          "<div><h1>ESP32 RTU &ndash; ");
   h += htmlEscape(title);
-  h += F("</h1><small>Device ");
-  h += ConfigStore::macId();
+  h += F("</h1><small>MAC ");
+  h += ConfigStore::macAddress();
   if (!config.location.isEmpty()) {
     h += F(" &middot; ");
     h += htmlEscape(config.location);
@@ -223,6 +223,7 @@ void handleRoot() {
  </details>
 </div>
 <div class='card'><h2>Status</h2><table>
+ <tr><td>MAC address (sensor ID)</td><td id='mac'>--</td></tr>
  <tr><td>Wi-Fi network</td><td id='wifi'>--</td></tr>
  <tr><td>Station IP</td><td id='ip'>--</td></tr>
  <tr><td>Signal (RSSI)</td><td id='rssi'>--</td></tr>
@@ -241,6 +242,7 @@ function refresh(){
  fetch('/api/data').then(function(r){return r.json();}).then(function(d){
   $('sim').style.display=d.simulated?'block':'none';
   $('loc').textContent=d.location||'Not set';
+  $('mac').textContent=d.mac;
   $('t').textContent=d.temperature===null?'--':d.temperature.toFixed(1);
   $('h').textContent=d.humidity===null?'--':d.humidity.toFixed(1);
   badge($('ts'),d.temperature_status); badge($('hs'),d.humidity_status);

@@ -98,6 +98,9 @@ namespace ConfigStore {
 
   /** Device MAC address as 12 upper-case hex digits, e.g. "A4CF12345678". */
   String macId();
+
+  /** Device MAC address in standard notation, e.g. "A4:CF:12:34:56:78". */
+  String macAddress();
 }
 
 /**

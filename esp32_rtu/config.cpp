@@ -34,16 +34,27 @@ namespace {
 
 namespace ConfigStore {
 
-String macId() {
-  // The eFuse base MAC is the Wi-Fi station MAC. It is stored in the lower
-  // 48 bits, first byte in the least significant position.
-  uint64_t mac = ESP.getEfuseMac();
-  char buf[13];
-  snprintf(buf, sizeof(buf), "%02X%02X%02X%02X%02X%02X",
-           (uint8_t)(mac),       (uint8_t)(mac >> 8),  (uint8_t)(mac >> 16),
-           (uint8_t)(mac >> 24), (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
-  return String(buf);
+namespace {
+  /**
+   * Format the factory-programmed MAC address.
+   * The eFuse base MAC is the Wi-Fi station MAC and is unique per chip. It is
+   * stored in the lower 48 bits, first byte in the least significant position.
+   */
+  String formatMac(const char* separator) {
+    const uint64_t mac = ESP.getEfuseMac();
+    String out;
+    for (int i = 0; i < 6; i++) {
+      char byteHex[3];
+      snprintf(byteHex, sizeof(byteHex), "%02X", (uint8_t)(mac >> (8 * i)));
+      if (i) out += separator;
+      out += byteHex;
+    }
+    return out;
+  }
 }
+
+String macId()      { return formatMac(""); }
+String macAddress() { return formatMac(":"); }
 
 void load() {
   const String mac = macId();

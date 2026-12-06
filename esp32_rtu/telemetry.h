@@ -6,7 +6,8 @@
  *
  * Example:
  * {
- *   "device": "A4CF12345678",
+ *   "mac": "A4:CF:12:34:56:78",     // unique sensor identity (factory MAC)
+ *   "device": "A4CF12345678",       // same MAC without separators
  *   "location": "Server room 2",    // set on the Settings page
  *   "simulated": true,              // only present when SIMULATE_SENSOR = 1
  *   "temperature": 24.31,

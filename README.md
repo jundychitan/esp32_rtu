@@ -92,6 +92,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
 
 ```json
 {
+  "mac": "A4:CF:12:34:56:78",
   "device": "A4CF12345678",
   "location": "Server room 2",
   "temperature": 24.31,
@@ -107,6 +108,11 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
   "uptime_s": 1234
 }
 ```
+
+`mac` is the chip's factory-programmed MAC address. It is unique per device and never changes, even
+after a factory reset or a change of AP name, so the backend can use it to identify and enrol sensors.
+It is also shown on the Monitor page and in the page header. `device` is the same MAC without colons,
+kept for compatibility.
 
 The `*_status` fields can be `OK`, `LOW`, `HIGH`, or `SENSOR_ERROR` (when the sensor could not be read).
 
