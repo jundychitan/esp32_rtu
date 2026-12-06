@@ -838,8 +838,9 @@ void handleSettingsPage() {
   h += String(config.recordIntervalMin);
   h += F("'><p class='hint'>Once per record interval, a reading is marked <i>record: true</i> "
          "so the server saves it to the database. Other readings are only displayed. "
-         "When the clock is synced, records line up with the clock (e.g. every 5 minutes: "
-         ":00, :05, :10 ...).</p>");
+         "When the clock is set, records are taken exactly on the minute, counted from "
+         "midnight (every 5 minutes: 16:00:00, 16:05:00, 16:10:00 ...). When the clock "
+         "is not set, a record is sent every interval counted from power-up.</p>");
   h += F("<p class='hint'>Readings outside the limits are flagged as LOW / HIGH on the "
          "web page and in the MQTT payload.</p>"
          "<button class='btn' type='submit'>Save Settings</button></form></div>"

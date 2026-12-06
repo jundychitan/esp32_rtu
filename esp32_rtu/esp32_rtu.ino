@@ -66,7 +66,7 @@ static void readAndPublish() {
 
   // Every reading is sent for display; once per record interval it is also
   // flagged "record": true so the server saves it to the database.
-  const bool record = RecordTimer::takeIfDue(Sensor::latest().valid);
+  const bool record = RecordTimer::takeRecord(Sensor::latest().valid);
 
   JsonDocument doc;
   Telemetry::fill(doc);
@@ -78,15 +78,21 @@ static void readAndPublish() {
   MqttMgr::publishData(payload);
 }
 
-/** Run readAndPublish() whenever the read interval has elapsed. */
+/**
+ * Run readAndPublish() whenever the read interval has elapsed, and also
+ * exactly at each record time (so recorded readings fall on the minute).
+ */
 static void handleReadInterval() {
   // New settings were saved on the web page: take a fresh reading now
   if (WebUi::takeSettingsChanged()) firstRead = true;
 
+  // A record period just started: read now, don't wait for the read interval
+  const bool recordDue = RecordTimer::pollDue();
+
   const uint32_t now        = millis();
   const uint32_t intervalMs = config.readIntervalSec * 1000UL;
 
-  if (firstRead || now - lastReadMs >= intervalMs) {
+  if (firstRead || recordDue || now - lastReadMs >= intervalMs) {
     firstRead  = false;
     lastReadMs = now;
     readAndPublish();

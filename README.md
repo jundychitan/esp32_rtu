@@ -79,10 +79,13 @@ The device publishes **every reading** to `<base>/data` so the server can displa
 - **`"record": true`**: display the reading **and save it to the database**
 - **`"record": false`**: display the reading only
 
-When the device clock is synced, records line up with the PHT clock. For example, with a 5-minute
-interval the first reading at or after 16:00, 16:05, 16:10 ... is recorded. Before the first sync,
-records are spaced *interval* minutes apart, starting with the first reading after power-up. A failed
-sensor reading is never marked for recording; the record moves to the next good reading.
+- **Clock set** (from `server_data/timeSync`): the device takes a reading **exactly on the minute** of
+  the PHT clock and marks it for recording. Record times are counted from midnight, so a 5-minute
+  interval records at 16:00:00, 16:05:00, 16:10:00 ..., whatever the read interval is. Intervals that
+  don't divide an hour, such as 7 minutes, still restart from 00:00 each day.
+- **Clock not set**: a record is sent every *interval* minutes counted from power-up, starting with the
+  first reading.
+- **Sensor failure at a record time**: the record moves to the next good reading.
 
 The Monitor page shows the record interval and when the next record is due.
 
