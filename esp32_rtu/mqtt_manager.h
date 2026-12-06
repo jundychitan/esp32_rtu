@@ -6,6 +6,9 @@
  * Topics (base topic is configurable on the Device page):
  *   <base>/data    sensor readings in JSON (published every read interval)
  *   <base>/status  "online" / "offline" (retained, offline = Last Will)
+ *
+ * Subscribed:
+ *   server_data/timeSync   server time broadcast, see time_sync.h
  */
 #pragma once
 

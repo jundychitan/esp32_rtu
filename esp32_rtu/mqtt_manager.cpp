@@ -6,6 +6,7 @@
 #include "mqtt_manager.h"
 #include "config.h"
 #include "wifi_manager.h"
+#include "time_sync.h"
 
 #include <WiFi.h>
 #include <PubSubClient.h>
@@ -26,6 +27,13 @@ namespace {
 
   bool isConfigured() { return config.mqttHost.length() > 0; }
 
+  /** Called by PubSubClient for every message on a subscribed topic. */
+  void onMessage(char* topic, uint8_t* payload, unsigned int length) {
+    if (strcmp(topic, TIME_SYNC_TOPIC) == 0) {
+      TimeSync::handleMessage(payload, length);
+    }
+  }
+
   /** Try once to connect to the broker. */
   bool connectOnce() {
     Serial.printf("[MQTT] Connecting to %s:%u as '%s'...\n",
@@ -41,6 +49,10 @@ namespace {
     if (ok) {
       Serial.println("[MQTT] Connected");
       mqtt.publish(willTopic.c_str(), "online", true);
+
+      // Subscriptions are lost on disconnect, so (re)subscribe on every connect
+      const bool sub = mqtt.subscribe(TIME_SYNC_TOPIC);
+      Serial.printf("[MQTT] Subscribe %s %s\n", TIME_SYNC_TOPIC, sub ? "OK" : "FAILED");
     } else {
       Serial.printf("[MQTT] Connect failed, state=%d\n", mqtt.state());
     }
@@ -54,6 +66,7 @@ void begin() {
   clientId = "esp32rtu-" + ConfigStore::macId();
   // Room for the JSON payload (~400 bytes with a long location) plus topic
   mqtt.setBufferSize(1024);
+  mqtt.setCallback(onMessage);
   mqtt.setKeepAlive(30);
   mqtt.setSocketTimeout(5);
   reconfigure();

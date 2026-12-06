@@ -17,6 +17,7 @@
  *       * Settings page  : temperature/humidity limits, read interval
  *   - Reads the AHT25 every <interval> seconds and publishes JSON to MQTT
  *   - Monitors the Wi-Fi and MQTT links and reconnects automatically
+ *   - Syncs its clock from the server time on MQTT topic server_data/timeSync
  *   - Hold the BOOT button for 5 s to erase all settings
  *
  *  Required libraries (Arduino IDE > Library Manager)
@@ -33,6 +34,7 @@
  *   history.*       recent readings for the trend charts
  *   web_ui.*        web server and HTML pages
  *   auth.*          admin password, login sessions, lockout
+ *   time_sync.*     device clock set from the MQTT server time broadcast
  * ==================================================================
  */
 

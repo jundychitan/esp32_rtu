@@ -70,6 +70,31 @@ serial log both show.
 > characters. The ESP32 refuses to start an Access Point with a 6-character password, so it would
 > not come up at all. You can change the default in `config.h` (`DEFAULT_AP_PASSWORD`).
 
+## Time sync
+
+The device subscribes to the MQTT topic **`server_data/timeSync`**, where the server broadcasts its
+time. Each time a message arrives, the device compares it with its own clock. If the clock has never
+been set, or differs by **more than 5 seconds**, the device sets its clock to the server time.
+Otherwise it leaves the clock alone.
+
+The message can be in any of these formats:
+
+| Example                               | Meaning                                    |
+|---------------------------------------|--------------------------------------------|
+| `1765010000`                          | Unix time in seconds                       |
+| `1765010000123`                       | Unix time in milliseconds                  |
+| `2026-12-06T08:30:00Z`                | ISO 8601 in UTC                            |
+| `2026-12-06T16:30:00+08:00`           | ISO 8601 with a UTC offset                 |
+| `{"time": "2026-12-06T08:30:00Z"}`    | JSON. The field can also be named `timestamp`, `epoch`, `datetime`, `ts`, `unix`, `serverTime` or `server_time`, and can hold any of the formats above |
+
+> A date-time **without** a zone, such as `2026-12-06 16:30:00`, is treated as **UTC**. If your server
+> sends local time, add the offset (`+08:00`) or send Unix time instead.
+
+The device clock runs in UTC. The Monitor page shows it as *Device time*, converted to the viewing
+browser's time zone. The *Time sync* row in the Status table shows when the last server time arrived
+and how far off the clock was. Each MQTT reading includes `"time"`, the device time in UTC, which is
+`null` until the first sync. The clock is lost on restart and is set again by the next broadcast.
+
 ## Admin password
 
 The **Device Configuration** and **Program Settings** pages are password protected. The Monitor page
@@ -117,6 +142,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
   "device": "A4CF12345678",
   "ip": "192.168.1.50",
   "location": "Server room 2",
+  "time": "2026-12-06T08:30:00Z",
   "temperature": 24.31,
   "humidity": 51.20,
   "temperature_status": "OK",
@@ -162,4 +188,5 @@ You can erase all settings in either of two ways:
 | `history.*`         | Last 360 readings in RAM for the trend charts           |
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
 | `auth.*`            | Admin password check, login sessions, lockout           |
+| `time_sync.*`       | Device clock synced from `server_data/timeSync`          |
 | `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |

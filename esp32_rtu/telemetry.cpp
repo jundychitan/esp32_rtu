@@ -7,6 +7,7 @@
 #include "config.h"
 #include "sensor_aht25.h"
 #include "wifi_manager.h"
+#include "time_sync.h"
 
 namespace Telemetry {
 
@@ -24,6 +25,10 @@ void fill(JsonDocument& doc) {
   if (ip.isEmpty()) doc["ip"] = nullptr;
   else              doc["ip"] = ip;
   doc["location"] = config.location;
+
+  // Device time (UTC) of this message; null until synced from the server
+  if (TimeSync::isSynced()) doc["time"] = TimeSync::isoUtc();
+  else                      doc["time"] = nullptr;
 
   // Mark generated test data so it cannot be mistaken for real readings
   if (Sensor::isSimulated()) doc["simulated"] = true;
