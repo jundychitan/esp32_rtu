@@ -11,10 +11,12 @@
 #include "telemetry.h"
 #include "logo.h"
 #include "history.h"
+#include "auth.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ArduinoJson.h>
+#include <functional>
 
 namespace {
 
@@ -135,6 +137,10 @@ String messageBanner() {
     {"err_hum",        "Humidity limits must be within 0-100 % and lower < upper.", true},
     {"err_interval",   "Read interval must be between 1 and 86400 seconds.", true},
     {"err_location",   "Location must be at most 64 characters.", true},
+    {"pw_saved",       "Admin password changed. Other logged-in browsers were logged out.", false},
+    {"err_pw_current", "Current password is wrong.", true},
+    {"err_pw_len",     "New password must be 6 to 32 characters.", true},
+    {"err_pw_match",   "New password and confirmation do not match.", true},
   };
 
   for (const auto& m : MESSAGES) {
@@ -152,6 +158,61 @@ void redirect(const String& path, const char* msg = nullptr) {
   if (msg) location += String("?msg=") + msg;
   server.sendHeader("Location", location);
   server.send(303, "text/plain", "");
+}
+
+// ================================================================
+// Login sessions (see auth.h)
+// ================================================================
+
+const char* SESSION_COOKIE = "rtu_session";
+
+/** The session token sent by the browser in its Cookie header ("" if none). */
+String sessionTokenFromRequest() {
+  const String cookies = server.header("Cookie");
+  const String key     = String(SESSION_COOKIE) + "=";
+  int start = 0;
+  while (start < (int)cookies.length()) {
+    int end = cookies.indexOf(';', start);
+    if (end < 0) end = cookies.length();
+    String part = cookies.substring(start, end);
+    part.trim();
+    if (part.startsWith(key)) return part.substring(key.length());
+    start = end + 1;
+  }
+  return "";
+}
+
+bool isLoggedIn() { return Auth::isValidSession(sessionTokenFromRequest()); }
+
+/** Only these pages may be returned to after logging in (no open redirects). */
+String safeNextPage(const String& next) {
+  return (next == "/device" || next == "/settings") ? next : String("/");
+}
+
+/**
+ * Wrap a page handler so it only runs for logged-in users. Others are sent
+ * to the login page, which brings them back to the page they wanted.
+ */
+std::function<void()> protectPage(void (*handler)(), const char* returnTo) {
+  return [handler, returnTo]() {
+    if (isLoggedIn()) return handler();
+    server.sendHeader("Location", String("/login?next=") + returnTo);
+    server.send(303, "text/plain", "");
+  };
+}
+
+/** Same as protectPage() for JSON endpoints: answers 401 instead of redirecting. */
+std::function<void()> protectApi(void (*handler)()) {
+  return [handler]() {
+    if (isLoggedIn()) return handler();
+    server.send(401, "application/json", "{\"error\":\"login required\"}");
+  };
+}
+
+/** Small "Log out" button shown on the protected pages. */
+String logoutButton() {
+  return F("<form method='POST' action='/logout' style='display:inline'>"
+           "<button class='btn grey' type='submit'>Log out</button></form>");
 }
 
 /** Schedule a restart so the current HTTP response can still be delivered. */
@@ -418,6 +479,10 @@ void handleApiData() {
 void handleDevicePage() {
   String h = pageStart("Device Configuration");
   h += messageBanner();
+  if (config.adminPassword == DEFAULT_ADMIN_PASSWORD) {
+    h += F("<div class='msg err'>You are still using the default admin password. "
+           "Please change it under <a href='#adminpw'>Admin Password</a> below.</div>");
+  }
 
   // ---- Access Point ----
   h += F("<div class='card'><h2>Access Point</h2><form method='POST' action='/save/ap'>"
@@ -463,6 +528,19 @@ void handleDevicePage() {
          "to <i>&lt;base topic&gt;/status</i>. Leave the server empty to disable MQTT.</p>"
          "<button class='btn' type='submit'>Save MQTT</button></form></div>");
 
+  // ---- Admin password ----
+  h += F("<div class='card' id='adminpw'><h2>Admin Password</h2>"
+         "<p class='hint'>Protects the Device Configuration and Program Settings pages. "
+         "The Monitor page stays open to everyone.</p>"
+         "<form method='POST' action='/save/password'>"
+         "<label>Current password</label><input name='pw_cur' type='password' required autocomplete='current-password'>"
+         "<div class='row'><div><label>New password</label>"
+         "<input name='pw_new' type='password' minlength='6' maxlength='32' required autocomplete='new-password'></div>"
+         "<div><label>Confirm new password</label>"
+         "<input name='pw_new2' type='password' minlength='6' maxlength='32' required autocomplete='new-password'></div></div>"
+         "<p class='hint'>6 to 32 characters.</p>"
+         "<button class='btn' type='submit'>Change Password</button></form></div>");
+
   // ---- System ----
   h += F("<div class='card'><h2>System</h2>"
          "<form method='POST' action='/restart' style='display:inline'>"
@@ -470,8 +548,10 @@ void handleDevicePage() {
          "<form method='POST' action='/factory-reset' style='display:inline' "
          "onsubmit=\"return confirm('Erase ALL settings and restart?')\">"
          "<button class='btn red' type='submit'>Factory reset</button></form>"
-         "<p class='hint'>Factory reset is also possible by holding the BOOT button for 5 seconds.</p></div>"
+         "<p class='hint'>Factory reset erases all settings, including the admin password "
+         "(back to the default). It is also possible by holding the BOOT button for 5 seconds.</p></div>"
          "<a class='btn' href='/'>&larr; Back to Monitor</a>");
+  h += logoutButton();
 
   // ---- Scan script ----
   h += F(R"html(
@@ -479,7 +559,9 @@ void handleDevicePage() {
 function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function pick(ssid){document.getElementById('sta_ssid').value=ssid;document.getElementById('sta_pass').focus();}
 function poll(){
- fetch('/api/scan').then(function(r){return r.json();}).then(function(d){
+ fetch('/api/scan').then(function(r){
+  if(r.status==401){location='/login?next=/device';throw 0;}   // session expired
+  return r.json();}).then(function(d){
   var box=document.getElementById('nets');
   if(d.status==='scanning'){setTimeout(poll,1000);return;}
   if(d.status!=='done'||!d.networks.length){box.textContent='No networks found.';return;}
@@ -591,6 +673,84 @@ void handleFactoryReset() {
 }
 
 // ================================================================
+// Login / logout / password change
+// ================================================================
+
+void handleLoginPage() {
+  if (isLoggedIn()) return redirect(safeNextPage(server.arg("next")));
+
+  String h = pageStart("Login");
+  const String err = server.arg("err");
+  const uint32_t lockSec = Auth::lockoutRemainingSec();
+  if (lockSec > 0) {
+    h += "<div class='msg err'>Too many wrong passwords. Try again in " + String(lockSec) + " seconds.</div>";
+  } else if (err == "wrong") {
+    h += F("<div class='msg err'>Wrong password.</div>");
+  } else if (err == "" && server.hasArg("out")) {
+    h += F("<div class='msg'>You have been logged out.</div>");
+  }
+
+  h += F("<div class='card'><h2>Login required</h2>"
+         "<p>Enter the admin password to open the configuration pages.</p>"
+         "<form method='POST' action='/login'>"
+         "<input type='hidden' name='next' value='");
+  h += htmlEscape(safeNextPage(server.arg("next")));
+  h += F("'><label>Password</label>"
+         "<input name='password' type='password' required autofocus autocomplete='current-password'>"
+         "<button class='btn' type='submit'>Log in</button></form></div>"
+         "<a class='btn grey' href='/'>&larr; Back to Monitor</a>");
+  h += pageEnd();
+  server.send(200, "text/html", h);
+}
+
+void handleLogin() {
+  const String next = safeNextPage(server.arg("next"));
+  String token;
+
+  switch (Auth::login(server.arg("password"), token)) {
+    case Auth::LoginResult::Ok:
+      // HttpOnly: scripts cannot read the cookie.
+      // SameSite=Strict: other web sites cannot submit forms with it.
+      server.sendHeader("Set-Cookie", String(SESSION_COOKIE) + "=" + token +
+                        "; Path=/; HttpOnly; SameSite=Strict");
+      return redirect(next);
+    case Auth::LoginResult::LockedOut:
+      server.sendHeader("Location", "/login?err=locked&next=" + next);
+      break;
+    default:
+      server.sendHeader("Location", "/login?err=wrong&next=" + next);
+      break;
+  }
+  server.send(303, "text/plain", "");
+}
+
+void handleLogout() {
+  Auth::logout(sessionTokenFromRequest());
+  server.sendHeader("Set-Cookie", String(SESSION_COOKIE) + "=; Path=/; Max-Age=0");
+  server.sendHeader("Location", "/login?out=1");
+  server.send(303, "text/plain", "");
+}
+
+void handleSavePassword() {
+  const String current = server.arg("pw_cur");
+  const String newPw   = server.arg("pw_new");
+  const String confirm = server.arg("pw_new2");
+
+  if (!Auth::checkPassword(current))   return redirect("/device", "err_pw_current");
+  if (newPw.length() < MIN_ADMIN_PASSWORD_LEN || newPw.length() > MAX_ADMIN_PASSWORD_LEN)
+                                       return redirect("/device", "err_pw_len");
+  if (newPw != confirm)                return redirect("/device", "err_pw_match");
+
+  config.adminPassword = newPw;
+  ConfigStore::save();
+
+  // Anyone else logged in with the old password has to log in again
+  Auth::logoutOthers(sessionTokenFromRequest());
+  Serial.println("[AUTH] Admin password changed");
+  redirect("/device", "pw_saved");
+}
+
+// ================================================================
 // Page: Program settings
 // ================================================================
 
@@ -621,6 +781,7 @@ void handleSettingsPage() {
          "web page and in the MQTT payload.</p>"
          "<button class='btn' type='submit'>Save Settings</button></form></div>"
          "<a class='btn' href='/'>&larr; Back to Monitor</a>");
+  h += logoutButton();
   h += pageEnd();
   server.send(200, "text/html", h);
 }
@@ -665,23 +826,36 @@ void begin() {
   server.on("/",              HTTP_GET,  handleRoot);
   server.on("/logo.png",      HTTP_GET,  handleLogo);
   server.on("/api/data",      HTTP_GET,  handleApiData);
-  server.on("/api/scan",      HTTP_GET,  handleApiScan);
+  server.on("/api/scan",      HTTP_GET,  protectApi(handleApiScan));
   server.on("/api/history",   HTTP_GET,  []() {
     server.send(200, "application/json", History::toJson());
   });
 
-  server.on("/device",        HTTP_GET,  handleDevicePage);
-  server.on("/save/ap",       HTTP_POST, handleSaveAp);
-  server.on("/save/wifi",     HTTP_POST, handleSaveWifi);
-  server.on("/save/mqtt",     HTTP_POST, handleSaveMqtt);
-  server.on("/restart",       HTTP_POST, handleRestart);
-  server.on("/factory-reset", HTTP_POST, handleFactoryReset);
+  // Login / logout (open to everyone)
+  server.on("/login",         HTTP_GET,  handleLoginPage);
+  server.on("/login",         HTTP_POST, handleLogin);
+  server.on("/logout",        HTTP_POST, handleLogout);
 
-  server.on("/settings",      HTTP_GET,  handleSettingsPage);
-  server.on("/save/settings", HTTP_POST, handleSaveSettings);
+  // Password-protected: Device Configuration
+  server.on("/device",        HTTP_GET,  protectPage(handleDevicePage,   "/device"));
+  server.on("/save/ap",       HTTP_POST, protectPage(handleSaveAp,       "/device"));
+  server.on("/save/wifi",     HTTP_POST, protectPage(handleSaveWifi,     "/device"));
+  server.on("/save/mqtt",     HTTP_POST, protectPage(handleSaveMqtt,     "/device"));
+  server.on("/save/password", HTTP_POST, protectPage(handleSavePassword, "/device"));
+  server.on("/restart",       HTTP_POST, protectPage(handleRestart,      "/device"));
+  server.on("/factory-reset", HTTP_POST, protectPage(handleFactoryReset, "/device"));
+
+  // Password-protected: Program Settings
+  server.on("/settings",      HTTP_GET,  protectPage(handleSettingsPage, "/settings"));
+  server.on("/save/settings", HTTP_POST, protectPage(handleSaveSettings, "/settings"));
 
   // Anything else goes to the home page
   server.onNotFound([]() { redirect("/"); });
+
+  // The server only keeps request headers it was told about: we need the
+  // Cookie header for the login session
+  const char* headerKeys[] = {"Cookie"};
+  server.collectHeaders(headerKeys, 1);
 
   server.begin();
   Serial.println("[WEB] Server started on port 80");

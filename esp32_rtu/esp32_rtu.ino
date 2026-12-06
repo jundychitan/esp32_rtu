@@ -11,7 +11,8 @@
  *       * Access Point name defaults to the device MAC address
  *       * Saved station network is joined automatically at power-up
  *   - Web interface (http://192.168.4.1 on the AP, or the station IP)
- *       * Monitor page   : live readings and connection status
+ *       * Monitor page   : live readings and connection status (open to all)
+ *       * Device and Settings pages need the admin password (default 123456)
  *       * Device page    : AP name/password, Wi-Fi scan & join, MQTT
  *       * Settings page  : temperature/humidity limits, read interval
  *   - Reads the AHT25 every <interval> seconds and publishes JSON to MQTT
@@ -31,6 +32,7 @@
  *   telemetry.*     JSON payload builder
  *   history.*       recent readings for the trend charts
  *   web_ui.*        web server and HTML pages
+ *   auth.*          admin password, login sessions, lockout
  * ==================================================================
  */
 

@@ -70,6 +70,27 @@ serial log both show.
 > characters. The ESP32 refuses to start an Access Point with a 6-character password, so it would
 > not come up at all. You can change the default in `config.h` (`DEFAULT_AP_PASSWORD`).
 
+## Admin password
+
+The **Device Configuration** and **Program Settings** pages are password protected. The Monitor page
+and its live data stay open to everyone.
+
+- The default admin password is **`123456`**. The Device Configuration page shows a warning until you
+  change it.
+- To change it, go to *Device Configuration → Admin Password*. Enter the current password and the new
+  one twice; it must be 6 to 32 characters. Any other browser that was logged in is logged out.
+- A login lasts until you click *Log out* or after 30 minutes without activity. Up to 4 browsers can be
+  logged in at the same time.
+- After 5 wrong passwords in a row, logins are blocked for 1 minute.
+- If you forget the password, do a factory reset by holding **BOOT** for 5 seconds. This erases **all**
+  settings, including Wi-Fi and MQTT, and sets the password back to `123456`.
+
+This is not the same as the **Access Point password** (default `12345678`). That one is for joining the
+device's Wi-Fi network.
+
+> The web pages use plain HTTP, so the password is not encrypted on the network. Use the configuration
+> pages from a trusted network, or from the device's own Access Point.
+
 ## Trend charts
 
 The Monitor page shows two line charts, one for temperature and one for humidity, with the configured
@@ -140,4 +161,5 @@ You can erase all settings in either of two ways:
 | `telemetry.*`       | Builds the JSON payload                                 |
 | `history.*`         | Last 360 readings in RAM for the trend charts           |
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
+| `auth.*`            | Admin password check, login sessions, lockout           |
 | `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |

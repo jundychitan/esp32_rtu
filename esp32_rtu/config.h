@@ -37,6 +37,11 @@
 // default is "12345678". Change it here if you need a different default.
 #define DEFAULT_AP_PASSWORD      "12345678"
 
+// Password for the Device Configuration and Program Settings pages
+#define DEFAULT_ADMIN_PASSWORD   "123456"
+#define MIN_ADMIN_PASSWORD_LEN   6
+#define MAX_ADMIN_PASSWORD_LEN   32
+
 #define DEFAULT_MQTT_PORT        1883
 #define DEFAULT_TEMP_LOW         10.0f   // °C
 #define DEFAULT_TEMP_HIGH        35.0f   // °C
@@ -59,6 +64,9 @@
 // Runtime configuration (persisted in NVS)
 // ================================================================
 struct DeviceConfig {
+  // Web admin password (protects the configuration pages)
+  String   adminPassword;
+
   // Access Point (soft-AP) credentials
   String   apSsid;
   String   apPassword;
