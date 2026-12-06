@@ -13,6 +13,7 @@
 #include "history.h"
 #include "auth.h"
 #include "time_sync.h"
+#include "record_timer.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -137,6 +138,7 @@ String messageBanner() {
     {"err_temp",       "Temperature lower limit must be below the upper limit.", true},
     {"err_hum",        "Humidity limits must be within 0-100 % and lower < upper.", true},
     {"err_interval",   "Read interval must be between 1 and 86400 seconds.", true},
+    {"err_record",     "Record interval must be between 1 and 1440 minutes.", true},
     {"err_location",   "Location must be at most 64 characters.", true},
     {"pw_saved",       "Admin password changed. Other logged-in browsers were logged out.", false},
     {"err_pw_current", "Current password is wrong.", true},
@@ -273,7 +275,8 @@ void handleRoot() {
    <span id='hs' class='badge'>--</span>
    <div class='hint'>Limits: <span id='hl'></span></div></div>
  </div>
- <p class='hint' style='text-align:center'>Read every <span id='iv'></span> s &middot; last reading <span id='age'>--</span> s ago</p>
+ <p class='hint' style='text-align:center'>Read every <span id='iv'></span> s &middot; last reading <span id='age'>--</span> s ago<br>
+  Recorded to database every <span id='ri'></span> min &middot; next record <span id='nr'>--</span></p>
 </div>
 <div class='card trend' id='trend'><h2>Trends</h2>
  <p class='hint' id='tnote'>Collecting readings...</p>
@@ -313,6 +316,8 @@ function refresh(){
   $('tl').textContent=d.limits.temperature.low+' .. '+d.limits.temperature.high+' °C';
   $('hl').textContent=d.limits.humidity.low+' .. '+d.limits.humidity.high+' %';
   $('iv').textContent=d.interval_s;
+  $('ri').textContent=d.record_interval_min;
+  $('nr').textContent=d.next_record_s>0?'in '+fmtAgo(d.next_record_s):'with the next reading';
   $('age').textContent=d.reading_age_s===null?'--':d.reading_age_s;
   $('wifi').textContent=d.wifi.connected?d.wifi.ssid:(d.wifi.ssid?'Connecting to '+d.wifi.ssid+'...':'Not configured');
   $('ip').textContent=d.wifi.ip||'--';
@@ -491,7 +496,8 @@ void handleApiData() {
   Telemetry::fill(doc);
 
   const SensorReading& r = Sensor::latest();
-  doc["reading_ts"] = r.timestampMs / 1000;   // changes when a new reading arrives
+  doc["reading_ts"]    = r.timestampMs / 1000;
+  doc["next_record_s"] = RecordTimer::secondsUntilNext();   // changes when a new reading arrives
   if (r.valid) doc["reading_age_s"] = (millis() - r.timestampMs) / 1000;
   else         doc["reading_age_s"] = nullptr;
 
@@ -825,7 +831,16 @@ void handleSettingsPage() {
   h += F("'></div></div><label>Read interval (seconds)</label>"
          "<input name='interval' type='number' min='1' max='86400' required value='");
   h += String(config.readIntervalSec);
-  h += F("'><p class='hint'>Readings outside the limits are flagged as LOW / HIGH on the "
+  h += F("'><p class='hint'>How often the sensor is read and the reading is sent to the "
+         "server for display.</p>"
+         "<label>Record interval (minutes)</label>"
+         "<input name='rec_interval' type='number' min='1' max='1440' required value='");
+  h += String(config.recordIntervalMin);
+  h += F("'><p class='hint'>Once per record interval, a reading is marked <i>record: true</i> "
+         "so the server saves it to the database. Other readings are only displayed. "
+         "When the clock is synced, records line up with the clock (e.g. every 5 minutes: "
+         ":00, :05, :10 ...).</p>");
+  h += F("<p class='hint'>Readings outside the limits are flagged as LOW / HIGH on the "
          "web page and in the MQTT payload.</p>"
          "<button class='btn' type='submit'>Save Settings</button></form></div>"
          "<a class='btn' href='/'>&larr; Back to Monitor</a>");
@@ -836,11 +851,11 @@ void handleSettingsPage() {
 
 void handleSaveSettings() {
   float tLow, tHigh, hLow, hHigh;
-  uint32_t interval;
+  uint32_t interval, recInterval;
 
   if (!parseFloatArg("t_low", tLow) || !parseFloatArg("t_high", tHigh) ||
       !parseFloatArg("h_low", hLow) || !parseFloatArg("h_high", hHigh) ||
-      !parseUIntArg("interval", interval)) {
+      !parseUIntArg("interval", interval) || !parseUIntArg("rec_interval", recInterval)) {
     return redirect("/settings", "err_number");
   }
   String location = server.arg("location");
@@ -850,13 +865,16 @@ void handleSaveSettings() {
   if (hLow < 0 || hHigh > 100 || hLow >= hHigh)         return redirect("/settings", "err_hum");
   if (interval < MIN_READ_INTERVAL_S || interval > MAX_READ_INTERVAL_S)
                                                         return redirect("/settings", "err_interval");
+  if (recInterval < MIN_RECORD_INTERVAL_MIN || recInterval > MAX_RECORD_INTERVAL_MIN)
+                                                        return redirect("/settings", "err_record");
 
   config.location        = location;
   config.tempLow         = tLow;
   config.tempHigh        = tHigh;
   config.humLow          = hLow;
   config.humHigh         = hHigh;
-  config.readIntervalSec = interval;
+  config.readIntervalSec   = interval;
+  config.recordIntervalMin = recInterval;
   ConfigStore::save();
 
   settingsChanged = true;  // the main loop restarts its read timer

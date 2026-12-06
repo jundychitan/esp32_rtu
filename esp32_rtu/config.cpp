@@ -29,6 +29,7 @@ namespace {
   const char* K_H_LOW     = "h_low";
   const char* K_H_HIGH    = "h_high";
   const char* K_INTERVAL  = "interval";
+  const char* K_REC_INT   = "rec_int";
 
   Preferences prefs;
 }
@@ -87,6 +88,7 @@ void load() {
   config.humLow          = prefs.getFloat(K_H_LOW,  DEFAULT_HUM_LOW);
   config.humHigh         = prefs.getFloat(K_H_HIGH, DEFAULT_HUM_HIGH);
   config.readIntervalSec = prefs.getUInt(K_INTERVAL, DEFAULT_READ_INTERVAL_S);
+  config.recordIntervalMin = prefs.getUInt(K_REC_INT, DEFAULT_RECORD_INTERVAL_MIN);
 
   prefs.end();
 
@@ -96,6 +98,10 @@ void load() {
   if (config.readIntervalSec < MIN_READ_INTERVAL_S ||
       config.readIntervalSec > MAX_READ_INTERVAL_S) {
     config.readIntervalSec = DEFAULT_READ_INTERVAL_S;
+  }
+  if (config.recordIntervalMin < MIN_RECORD_INTERVAL_MIN ||
+      config.recordIntervalMin > MAX_RECORD_INTERVAL_MIN) {
+    config.recordIntervalMin = DEFAULT_RECORD_INTERVAL_MIN;
   }
 
   Serial.printf("[CONFIG] Loaded. AP SSID='%s', STA SSID='%s', MQTT host='%s'\n",
@@ -123,6 +129,7 @@ void save() {
   prefs.putFloat(K_H_LOW,  config.humLow);
   prefs.putFloat(K_H_HIGH, config.humHigh);
   prefs.putUInt(K_INTERVAL, config.readIntervalSec);
+  prefs.putUInt(K_REC_INT,  config.recordIntervalMin);
 
   prefs.end();
   Serial.println("[CONFIG] Saved to NVS");

@@ -21,6 +21,8 @@
  *     "humidity":    {"low": 20, "high": 80}
  *   },
  *   "interval_s": 10,
+ *   "record_interval_min": 5,
+ *   "record": true,                 // MQTT only: true = save to database
  *   "rssi": -61,
  *   "uptime_s": 1234
  * }

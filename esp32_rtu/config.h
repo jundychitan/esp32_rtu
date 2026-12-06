@@ -49,6 +49,10 @@
 #define DEFAULT_HUM_HIGH         80.0f   // %RH
 #define DEFAULT_READ_INTERVAL_S  10      // seconds
 
+#define DEFAULT_RECORD_INTERVAL_MIN  5   // minutes
+#define MIN_RECORD_INTERVAL_MIN  1
+#define MAX_RECORD_INTERVAL_MIN  1440    // 24 h
+
 #define MIN_READ_INTERVAL_S      1
 #define MAX_READ_INTERVAL_S      86400   // 24 h
 #define MAX_LOCATION_LEN         64      // characters
@@ -98,6 +102,7 @@ struct DeviceConfig {
   float    humLow;
   float    humHigh;
   uint32_t readIntervalSec;
+  uint32_t recordIntervalMin;  // a reading is marked for database saving this often
 };
 
 // The one and only configuration instance (defined in config.cpp)

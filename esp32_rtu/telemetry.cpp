@@ -52,7 +52,8 @@ void fill(JsonDocument& doc) {
   limits["humidity"]["low"]     = config.humLow;
   limits["humidity"]["high"]    = config.humHigh;
 
-  doc["interval_s"] = config.readIntervalSec;
+  doc["interval_s"]          = config.readIntervalSec;
+  doc["record_interval_min"] = config.recordIntervalMin;
   doc["rssi"]       = WifiMgr::staRssi();
   doc["uptime_s"]   = millis() / 1000;
 }

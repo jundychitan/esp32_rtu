@@ -35,6 +35,7 @@
  *   web_ui.*        web server and HTML pages
  *   auth.*          admin password, login sessions, lockout
  *   time_sync.*     device clock set from the MQTT server time broadcast
+ *   record_timer.*  marks one reading per record interval for database saving
  * ==================================================================
  */
 
@@ -44,6 +45,8 @@
 #include "mqtt_manager.h"
 #include "telemetry.h"
 #include "history.h"
+#include "record_timer.h"
+#include <ArduinoJson.h>
 #include "web_ui.h"
 
 // Time of the last sensor read (0 = read immediately)
@@ -61,8 +64,17 @@ static void readAndPublish() {
   Sensor::read();
   History::add(Sensor::latest());   // for the trend charts
 
-  const String payload = Telemetry::toJson();
-  Serial.printf("[MAIN] %s\n", payload.c_str());
+  // Every reading is sent for display; once per record interval it is also
+  // flagged "record": true so the server saves it to the database.
+  const bool record = RecordTimer::takeIfDue(Sensor::latest().valid);
+
+  JsonDocument doc;
+  Telemetry::fill(doc);
+  doc["record"] = record;
+
+  String payload;
+  serializeJson(doc, payload);
+  Serial.printf("[MAIN] %s%s\n", record ? "[RECORD] " : "", payload.c_str());
   MqttMgr::publishData(payload);
 }
 

@@ -59,7 +59,7 @@ You can change the pins in `esp32_rtu/config.h` (`I2C_SDA_PIN`, `I2C_SCL_PIN`).
    - Click *Scan for networks*, pick your network, enter its password and click *Save & Connect*.
    - Enter your MQTT server, port, username/password and base topic, then click *Save MQTT*.
    - You can also change the AP name and password here.
-4. On **Program Settings**, set the sensor location, the temperature/humidity limits and the read interval.
+4. On **Program Settings**, set the sensor location, the temperature/humidity limits, the read interval and the record interval.
 
 All settings are stored in flash. On later power-ups the device joins the saved Wi-Fi network and MQTT
 server on its own. The Access Point stays on, so the web pages are always available at `192.168.4.1`.
@@ -69,6 +69,22 @@ serial log both show.
 > **Why the default password is `12345678`, not `123456`:** WPA2 requires a passphrase of 8 to 63
 > characters. The ESP32 refuses to start an Access Point with a 6-character password, so it would
 > not come up at all. You can change the default in `config.h` (`DEFAULT_AP_PASSWORD`).
+
+## Record interval (saving to the database)
+
+The device publishes **every reading** to `<base>/data` so the server can display it live. Once per
+**record interval** (Program Settings, in minutes, default 5), one reading is marked
+`"record": true`. The server should:
+
+- **`"record": true`**: display the reading **and save it to the database**
+- **`"record": false`**: display the reading only
+
+When the device clock is synced, records line up with the PHT clock. For example, with a 5-minute
+interval the first reading at or after 16:00, 16:05, 16:10 ... is recorded. Before the first sync,
+records are spaced *interval* minutes apart, starting with the first reading after power-up. A failed
+sensor reading is never marked for recording; the record moves to the next good reading.
+
+The Monitor page shows the record interval and when the next record is due.
 
 ## Time sync
 
@@ -159,6 +175,8 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
     "humidity": {"low": 20, "high": 50}
   },
   "interval_s": 10,
+  "record_interval_min": 5,
+  "record": true,
   "rssi": -61,
   "uptime_s": 1234
 }
@@ -195,5 +213,6 @@ You can erase all settings in either of two ways:
 | `history.*`         | Last 360 readings in RAM for the trend charts           |
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
 | `auth.*`            | Admin password check, login sessions, lockout           |
+| `record_timer.*`    | Marks one reading per record interval for saving        |
 | `time_sync.*`       | Device clock synced from `server_data/timeSync` (PHT)   |
 | `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |
