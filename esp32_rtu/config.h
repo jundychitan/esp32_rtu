@@ -13,6 +13,15 @@
 #include <Arduino.h>
 
 // ================================================================
+// Sensor simulation
+// ================================================================
+// 1 = generate readings in software (no AHT25 needed, for testing)
+// 0 = read the real AHT25 sensor
+// The simulated values drift slowly and periodically cross the default
+// limits, so the LOW / HIGH alarm flags can be tested as well.
+#define SIMULATE_SENSOR      1
+
+// ================================================================
 // Hardware
 // ================================================================
 #define I2C_SDA_PIN          21      // AHT25 SDA

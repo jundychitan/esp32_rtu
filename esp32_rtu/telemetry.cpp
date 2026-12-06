@@ -15,6 +15,9 @@ void fill(JsonDocument& doc) {
 
   doc["device"] = ConfigStore::macId();
 
+  // Mark generated test data so it cannot be mistaken for real readings
+  if (Sensor::isSimulated()) doc["simulated"] = true;
+
   if (r.valid) {
     // serialized() keeps exactly two decimals in the JSON output
     doc["temperature"]        = serialized(String(r.temperature, 2));

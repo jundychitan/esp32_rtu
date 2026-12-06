@@ -7,6 +7,7 @@
  * Example:
  * {
  *   "device": "A4CF12345678",
+ *   "simulated": true,              // only present when SIMULATE_SENSOR = 1
  *   "temperature": 24.31,
  *   "humidity": 51.20,
  *   "temperature_status": "OK",     // "LOW" | "HIGH" | "OK"

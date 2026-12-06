@@ -30,6 +30,9 @@ namespace Sensor {
   /** The most recent reading (check `.valid`). */
   const SensorReading& latest();
 
-  /** True if the sensor was detected. */
+  /** True if the sensor was detected (always true when simulating). */
   bool isPresent();
+
+  /** True if readings are generated in software (SIMULATE_SENSOR = 1). */
+  bool isSimulated();
 }
