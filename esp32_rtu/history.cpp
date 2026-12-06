@@ -4,6 +4,7 @@
  * Fixed-size ring buffer of readings.
  */
 #include "history.h"
+#include "time_sync.h"
 
 namespace {
   // Compact entry: values are stored in hundredths (24.31 °C -> 2431)
@@ -51,6 +52,12 @@ String toJson() {
   out.reserve(32 + count * 26);
   out += F("{\"now\":");
   out += String(millis() / 1000);
+  if (TimeSync::isSynced()) {            // device clock, to label the time axis
+    out += F(",\"now_ms\":");
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%lld", (long long)TimeSync::nowMs());
+    out += buf;
+  }
   out += F(",\"points\":[");
 
   // Oldest entry first

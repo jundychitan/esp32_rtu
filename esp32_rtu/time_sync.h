@@ -8,12 +8,16 @@
  * If the clock has never been set, or differs by more than
  * TIME_SYNC_THRESHOLD_MS (5 s), the device clock is set to the server time.
  *
- * Accepted message formats (the device clock always runs in UTC):
+ * The device clock counts UTC internally; it is shown and reported in the
+ * local time zone, Philippine Standard Time (PST/PHT, UTC+8, see config.h).
+ *
+ * Accepted message formats:
  *   1765010000                      Unix time in seconds
  *   1765010000123                   Unix time in milliseconds
- *   2026-12-06T08:30:00Z            ISO 8601, UTC
+ *   2026-12-06 16:30:00             no zone given -> local time (PHT, UTC+8)
+ *   2026-12-06T16:30:00 PHT         PHT or PST label -> UTC+8
  *   2026-12-06T16:30:00.250+08:00   ISO 8601 with UTC offset
- *   2026-12-06 08:30:00             no offset given -> treated as UTC
+ *   2026-12-06T08:30:00Z            ISO 8601, UTC (also "UTC" / "GMT" label)
  *   {"time": <any of the above>}    JSON; the field may also be named
  *                                   timestamp, epoch, datetime, ts, unix,
  *                                   serverTime or server_time
@@ -35,8 +39,8 @@ namespace TimeSync {
   /** Current device time in milliseconds since 1970-01-01 UTC. */
   int64_t nowMs();
 
-  /** Current device time as ISO 8601 UTC, e.g. "2026-12-06T08:30:00Z" ("" if not synced). */
-  String isoUtc();
+  /** Current device time as local ISO 8601, e.g. "2026-12-06T16:30:00+08:00" ("" if not synced). */
+  String isoLocal();
 
   /** Seconds since the last time message was received (-1 = never). */
   int32_t secondsSinceLastMessage();

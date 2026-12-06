@@ -338,9 +338,11 @@ var NS='http://www.w3.org/2000/svg', G={};
 
 function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
 function txt(s,a,p){var e=el('text',a,p);e.textContent=s;return e;}
-/* Device uptime (s) -> wall-clock Date in the browser */
-function wall(ts){return new Date(H.at-(H.now-ts)*1000);}
-function clock(d,sec){return d.toTimeString().substr(0,sec?8:5);}
+/* Device uptime (s) -> epoch ms, from the device clock when it is synced */
+function wall(ts){return (H.nowMs!==undefined?H.nowMs:H.at)-(H.now-ts)*1000;}
+/* Epoch ms -> "HH:MM" or "HH:MM:SS" in the device time zone (PHT) */
+function clock(ms,sec){var d=new Date(ms+TZ.off*60000);
+ return pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+(sec?':'+pad(d.getUTCSeconds()):'');}
 function niceTicks(lo,hi,n){
  var span=hi-lo||1,step=Math.pow(10,Math.floor(Math.log10(span/n))),r=span/n/step;
  if(r>=7.5)step*=10;else if(r>=3.5)step*=5;else if(r>=1.5)step*=2;
@@ -348,7 +350,7 @@ function niceTicks(lo,hi,n){
 
 function loadHistory(){
  fetch('/api/history').then(function(r){return r.json();}).then(function(d){
-  H.pts=d.points;H.now=d.now;H.at=Date.now();drawAll();
+  H.pts=d.points;H.now=d.now;H.nowMs=d.now_ms;H.at=Date.now();drawAll();
  }).catch(function(){});
 }
 
@@ -448,21 +450,24 @@ window.addEventListener('resize',drawAll);
 /* ---------------- Device clock ----------------
  * The device sends its time (UTC ms) with every refresh; between refreshes
  * the page advances it locally so the seconds tick smoothly. It is shown in
- * this browser's time zone.
+ * the device time zone (TZ).
  */
 var CLK={ok:false,base:0,at:0};
 function pad(n){return (n<10?'0':'')+n;}
+/* Device time zone (sent by the device; Philippine Standard Time by default).
+ * All times on this page use it, whatever time zone the browser is in. */
+var TZ={off:480,name:'PHT'};
 function fmtDateTime(ms){
- var d=new Date(ms),o=-d.getTimezoneOffset(),sg=o<0?'-':'+';o=Math.abs(o);
- return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+
-  pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())+
-  ' (UTC'+sg+Math.floor(o/60)+(o%60?':'+pad(o%60):'')+')';
+ var d=new Date(ms+TZ.off*60000);
+ return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())+' '+
+  pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+':'+pad(d.getUTCSeconds())+' '+TZ.name;
 }
 function fmtAgo(s){return s<60?s+' s':(s<3600?Math.floor(s/60)+' min':fmtUp(s));}
 function tickClock(){
  $('dtime').textContent=CLK.ok?fmtDateTime(CLK.base+(Date.now()-CLK.at)):'Not synced yet';
 }
 function showClock(c){
+ if(c.tz_offset!==undefined)TZ={off:c.tz_offset,name:c.tz_name};
  CLK.ok=!!c.synced;
  if(CLK.ok){CLK.base=c.now_ms;CLK.at=Date.now();}
  tickClock();
@@ -492,7 +497,9 @@ void handleApiData() {
 
   // Device clock for the Monitor page
   JsonObject clk = doc["clock"].to<JsonObject>();
-  clk["synced"] = TimeSync::isSynced();
+  clk["synced"]     = TimeSync::isSynced();
+  clk["tz_name"]    = LOCAL_TZ_NAME;          // the page shows times in this zone
+  clk["tz_offset"]  = LOCAL_UTC_OFFSET_MIN;   // minutes east of UTC
   if (TimeSync::isSynced()) clk["now_ms"] = TimeSync::nowMs();   // ms since 1970 UTC
   const int32_t sinceMsg = TimeSync::secondsSinceLastMessage();
   if (sinceMsg >= 0) {

@@ -4,6 +4,7 @@
  * Parsing of the server time message and setting of the device clock.
  */
 #include "time_sync.h"
+#include "config.h"
 
 #include <ArduinoJson.h>
 #include <sys/time.h>
@@ -37,7 +38,18 @@ namespace {
     return true;
   }
 
-  /** Parse "YYYY-MM-DD[T ]HH:MM:SS[.fff][Z|+HH:MM|+HHMM]" into epoch ms. */
+  /** Case-insensitive check for a zone label at p (e.g. "PHT"). */
+  bool zoneLabel(const char*& p, const char* label) {
+    const size_t n = strlen(label);
+    if (strncasecmp(p, label, n) != 0 || isalpha((unsigned char)p[n])) return false;
+    p += n;
+    return true;
+  }
+
+  /**
+   * Parse "YYYY-MM-DD[T ]HH:MM:SS[.fff][zone]" into epoch ms.
+   * zone: Z | +HH:MM | +HHMM | +HH | PHT | PST | none (= local time, PHT)
+   */
   bool parseIso8601(const char* s, int64_t& epochMs) {
     int Y, M, D, h, m, sec, consumed = 0;
     if (sscanf(s, "%4d-%2d-%2d%*1[T ]%2d:%2d:%2d%n", &Y, &M, &D, &h, &m, &sec, &consumed) != 6 ||
@@ -60,9 +72,16 @@ namespace {
       while (digits++ < 3) ms *= 10;
     }
 
-    // Optional zone: Z, +HH:MM, +HHMM, +HH. No zone = UTC.
-    int offsetMin = 0;
-    if (*p == 'Z' || *p == 'z') {
+    // Optional zone. No zone = the local time zone (PHT, UTC+8), which is
+    // what the server sends.
+    int offsetMin = LOCAL_UTC_OFFSET_MIN;
+    while (*p == ' ') p++;
+    if (zoneLabel(p, "PHT") || zoneLabel(p, "PST")) {
+      offsetMin = 480;                       // Philippine Standard Time
+    } else if (zoneLabel(p, "UTC") || zoneLabel(p, "GMT")) {
+      offsetMin = 0;
+    } else if (*p == 'Z' || *p == 'z') {
+      offsetMin = 0;
       p++;
     } else if (*p == '+' || *p == '-') {
       const int sign = (*p == '-') ? -1 : 1;
@@ -122,14 +141,20 @@ namespace {
     return false;
   }
 
-  /** Format epoch ms as ISO 8601 UTC, e.g. "2026-12-06T08:30:00Z". */
-  String isoUtcFrom(int64_t epochMs) {
-    const time_t t = (time_t)(epochMs / 1000);
-    struct tm tmUtc;
-    gmtime_r(&t, &tmUtc);
-    char buf[24];
-    strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tmUtc);
-    return String(buf);
+  /** Format epoch ms as local ISO 8601, e.g. "2026-12-06T16:30:00+08:00". */
+  String isoLocalFrom(int64_t epochMs) {
+    // Shift to local time, then format the shifted value as if it were UTC
+    const time_t t = (time_t)(epochMs / 1000 + LOCAL_UTC_OFFSET_MIN * 60);
+    struct tm tmLocal;
+    gmtime_r(&t, &tmLocal);
+    char buf[20];
+    strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &tmLocal);
+
+    const int off = abs(LOCAL_UTC_OFFSET_MIN);
+    char zone[8];
+    snprintf(zone, sizeof(zone), "%c%02d:%02d",
+             LOCAL_UTC_OFFSET_MIN < 0 ? '-' : '+', off / 60, off % 60);
+    return String(buf) + zone;
   }
 
   void setDeviceClock(int64_t epochMs) {
@@ -173,7 +198,7 @@ void handleMessage(const uint8_t* payload, unsigned int length) {
   if (!synced || llabs(lastDiffMs) > TIME_SYNC_THRESHOLD_MS) {
     setDeviceClock(serverMs);
     Serial.printf("[TIME] Clock %s (difference was %lld ms) -> %s\n",
-                  synced ? "corrected" : "set", (long long)lastDiffMs, isoUtcFrom(serverMs).c_str());
+                  synced ? "corrected" : "set", (long long)lastDiffMs, isoLocalFrom(serverMs).c_str());
     synced = true;
   } else {
     Serial.printf("[TIME] In sync (difference %lld ms)\n", (long long)lastDiffMs);
@@ -182,7 +207,7 @@ void handleMessage(const uint8_t* payload, unsigned int length) {
 
 bool isSynced() { return synced; }
 
-String isoUtc() { return synced ? isoUtcFrom(nowMs()) : String(""); }
+String isoLocal() { return synced ? isoLocalFrom(nowMs()) : String(""); }
 
 int32_t secondsSinceLastMessage() {
   return messageReceived ? (int32_t)((millis() - lastMessageMs) / 1000) : -1;

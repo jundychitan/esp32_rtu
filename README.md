@@ -77,23 +77,30 @@ time. Each time a message arrives, the device compares it with its own clock. If
 been set, or differs by **more than 5 seconds**, the device sets its clock to the server time.
 Otherwise it leaves the clock alone.
 
-The message can be in any of these formats:
+### Time zone: Philippine Standard Time (PST / PHT, UTC+8)
 
-| Example                               | Meaning                                    |
-|---------------------------------------|--------------------------------------------|
-| `1765010000`                          | Unix time in seconds                       |
-| `1765010000123`                       | Unix time in milliseconds                  |
-| `2026-12-06T08:30:00Z`                | ISO 8601 in UTC                            |
-| `2026-12-06T16:30:00+08:00`           | ISO 8601 with a UTC offset                 |
-| `{"time": "2026-12-06T08:30:00Z"}`    | JSON. The field can also be named `timestamp`, `epoch`, `datetime`, `ts`, `unix`, `serverTime` or `server_time`, and can hold any of the formats above |
+The device's local time zone is **PHT (UTC+8, no daylight saving)**. It is set in `config.h` with
+`LOCAL_TZ_NAME` and `LOCAL_UTC_OFFSET_MIN`. The zone is used in three places:
 
-> A date-time **without** a zone, such as `2026-12-06 16:30:00`, is treated as **UTC**. If your server
-> sends local time, add the offset (`+08:00`) or send Unix time instead.
+- **Server messages without a zone** are read as PHT. `2026-12-06 16:30:00` means 16:30 Philippine time.
+- **The Monitor page** shows *Device time* and the chart times in PHT, whatever time zone the viewing
+  browser is in. Example: `2026-12-06 16:30:00 PHT`.
+- **MQTT readings** include `"time": "2026-12-06T16:30:00+08:00"`. It is `null` until the first sync.
 
-The device clock runs in UTC. The Monitor page shows it as *Device time*, converted to the viewing
-browser's time zone. The *Time sync* row in the Status table shows when the last server time arrived
-and how far off the clock was. Each MQTT reading includes `"time"`, the device time in UTC, which is
-`null` until the first sync. The clock is lost on restart and is set again by the next broadcast.
+### Accepted server time formats
+
+| Example                                | Meaning                                   |
+|----------------------------------------|-------------------------------------------|
+| `2026-12-06 16:30:00`                  | No zone given, so PHT                     |
+| `2026-12-06T16:30:00 PHT` (or `PST`)   | PHT                                       |
+| `2026-12-06T16:30:00+08:00`            | ISO 8601 with an explicit offset          |
+| `2026-12-06T08:30:00Z` (or `UTC`)      | UTC                                       |
+| `1765010000` / `1765010000123`         | Unix time in seconds / milliseconds       |
+| `{"time": "2026-12-06 16:30:00"}`      | JSON. The field can also be named `timestamp`, `epoch`, `datetime`, `ts`, `unix`, `serverTime` or `server_time`, and can hold any of the formats above |
+
+The *Time sync* row on the Monitor page shows when the last server time arrived and how far off the
+clock was. Messages the device can't read are ignored and logged on the Serial Monitor. The clock is
+lost on restart and is set again by the next broadcast.
 
 ## Admin password
 
@@ -142,7 +149,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
   "device": "A4CF12345678",
   "ip": "192.168.1.50",
   "location": "Server room 2",
-  "time": "2026-12-06T08:30:00Z",
+  "time": "2026-12-06T16:30:00+08:00",
   "temperature": 24.31,
   "humidity": 51.20,
   "temperature_status": "OK",
@@ -188,5 +195,5 @@ You can erase all settings in either of two ways:
 | `history.*`         | Last 360 readings in RAM for the trend charts           |
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
 | `auth.*`            | Admin password check, login sessions, lockout           |
-| `time_sync.*`       | Device clock synced from `server_data/timeSync`          |
+| `time_sync.*`       | Device clock synced from `server_data/timeSync` (PHT)   |
 | `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |

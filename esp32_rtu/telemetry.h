@@ -10,7 +10,7 @@
  *   "device": "A4CF12345678",       // same MAC without separators
  *   "ip": "192.168.1.50",           // station IP (null if not connected)
  *   "location": "Server room 2",    // set on the Settings page
- *   "time": "2026-12-06T08:30:00Z", // device time, UTC (null until synced)
+ *   "time": "2026-12-06T16:30:00+08:00", // device time, PHT (null until synced)
  *   "simulated": true,              // only present when SIMULATE_SENSOR = 1
  *   "temperature": 24.31,
  *   "humidity": 51.20,

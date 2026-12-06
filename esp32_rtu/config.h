@@ -54,6 +54,15 @@
 #define MAX_LOCATION_LEN         64      // characters
 
 // ================================================================
+// Local time zone
+// ================================================================
+// Philippine Standard Time (PST / PHT): UTC+8, no daylight saving.
+// Used for the time shown on the web page, the "time" field in the MQTT
+// data, and for server time messages that do not state a zone.
+#define LOCAL_TZ_NAME            "PHT"
+#define LOCAL_UTC_OFFSET_MIN     480     // +8 hours
+
+// ================================================================
 // Timing
 // ================================================================
 #define STA_CONNECT_TIMEOUT_MS   15000   // Wait at boot for the saved Wi-Fi

@@ -26,8 +26,8 @@ void fill(JsonDocument& doc) {
   else              doc["ip"] = ip;
   doc["location"] = config.location;
 
-  // Device time (UTC) of this message; null until synced from the server
-  if (TimeSync::isSynced()) doc["time"] = TimeSync::isoUtc();
+  // Device local time (PHT) of this message; null until synced from the server
+  if (TimeSync::isSynced()) doc["time"] = TimeSync::isoLocal();
   else                      doc["time"] = nullptr;
 
   // Mark generated test data so it cannot be mistaken for real readings
