@@ -59,7 +59,7 @@ You can change the pins in `esp32_rtu/config.h` (`I2C_SDA_PIN`, `I2C_SCL_PIN`).
    - Click *Scan for networks*, pick your network, enter its password and click *Save & Connect*.
    - Enter your MQTT server, port, username/password and base topic, then click *Save MQTT*.
    - You can also change the AP name and password here.
-4. On **Program Settings**, set the sensor location, the temperature/humidity limits, the read interval and the record interval.
+4. On **Program Settings**, set the sensor name and location, the temperature/humidity limits, the read interval and the record interval.
 
 All settings are stored in flash. On later power-ups the device joins the saved Wi-Fi network and MQTT
 server on its own. The Access Point stays on, so the web pages are always available at `192.168.4.1`.
@@ -167,6 +167,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
   "mac": "A4:CF:12:34:56:78",
   "device": "A4CF12345678",
   "ip": "192.168.1.50",
+  "name": "Freezer 1",
   "location": "Server room 2",
   "time": "2026-12-06T16:30:00+08:00",
   "temperature": 24.31,
@@ -189,6 +190,10 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
 after a factory reset or a change of AP name, so the backend can use it to identify and enrol sensors.
 It is also shown on the Monitor page and in the page header. `device` is the same MAC without colons,
 kept for compatibility.
+
+`name` and `location` are the friendly sensor name (up to 32 characters) and the place it is
+installed (up to 64 characters). Both are set on the Program Settings page and appear in the header of
+every page. They can be changed at any time, so use them as labels; `mac` is the permanent identity.
 
 `ip` is the device's current address on your Wi-Fi network, assigned by the router. It can change when
 the device reconnects or the DHCP lease expires, so identify sensors by `mac`, not `ip`. Every reading

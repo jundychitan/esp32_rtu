@@ -23,6 +23,7 @@ namespace {
   const char* K_MQ_USER   = "mq_user";
   const char* K_MQ_PASS   = "mq_pass";
   const char* K_MQ_TOPIC  = "mq_topic";
+  const char* K_NAME      = "name";
   const char* K_LOCATION  = "location";
   const char* K_T_LOW     = "t_low";
   const char* K_T_HIGH    = "t_high";
@@ -82,6 +83,7 @@ void load() {
   config.mqttTopic    = prefs.getString(K_MQ_TOPIC, "esp32rtu/" + mac);
 
   // Main program settings
+  config.sensorName      = prefs.getString(K_NAME, "");
   config.location        = prefs.getString(K_LOCATION, "");
   config.tempLow         = prefs.getFloat(K_T_LOW,  DEFAULT_TEMP_LOW);
   config.tempHigh        = prefs.getFloat(K_T_HIGH, DEFAULT_TEMP_HIGH);
@@ -123,6 +125,7 @@ void save() {
   prefs.putString(K_MQ_PASS,  config.mqttPassword);
   prefs.putString(K_MQ_TOPIC, config.mqttTopic);
 
+  prefs.putString(K_NAME,     config.sensorName);
   prefs.putString(K_LOCATION, config.location);
   prefs.putFloat(K_T_LOW,  config.tempLow);
   prefs.putFloat(K_T_HIGH, config.tempHigh);

@@ -56,6 +56,7 @@
 #define MIN_READ_INTERVAL_S      1
 #define MAX_READ_INTERVAL_S      86400   // 24 h
 #define MAX_LOCATION_LEN         64      // characters
+#define MAX_SENSOR_NAME_LEN      32      // characters
 
 // ================================================================
 // Local time zone
@@ -96,6 +97,7 @@ struct DeviceConfig {
   String   mqttTopic;      // Base topic: data -> <topic>/data, status -> <topic>/status
 
   // Main program settings
+  String   sensorName;     // Friendly name of the sensor, e.g. "Freezer 1"
   String   location;       // Where the sensor is installed, e.g. "Server room 2"
   float    tempLow;
   float    tempHigh;

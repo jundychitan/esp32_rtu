@@ -24,6 +24,7 @@ void fill(JsonDocument& doc) {
   const String ip = WifiMgr::staIp();
   if (ip.isEmpty()) doc["ip"] = nullptr;
   else              doc["ip"] = ip;
+  doc["name"]     = config.sensorName;   // friendly name (Program Settings)
   doc["location"] = config.location;
 
   // Device local time (PHT) of this message; null until synced from the server
