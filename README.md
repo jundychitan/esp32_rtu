@@ -9,19 +9,16 @@ An Arduino sketch for an ESP32 (ESP32-D0WD "ESP32D" dev boards). It:
 
 ## Simulation mode (no sensor needed)
 
-The sketch ships with **simulation mode on**, so you can test the web pages and MQTT before you wire up
-an AHT25. While simulation mode is on:
-
-- Temperature drifts around 25 °C ± 12 °C on a 10-minute cycle.
-- Humidity drifts around 55 % ± 30 % on a 15-minute cycle.
-- Both cross the default limits regularly, so you also see the LOW / HIGH flags.
-- The web page shows a yellow "Simulation mode" banner, and the MQTT JSON contains `"simulated": true`.
-
-When the sensor is connected, set this line in `esp32_rtu/config.h` and upload again:
+The sketch reads the **real AHT25** (`SIMULATE_SENSOR 0` in `esp32_rtu/config.h`). To test without a
+sensor, set this line and upload again:
 
 ```cpp
-#define SIMULATE_SENSOR      0
+#define SIMULATE_SENSOR      1
 ```
+
+In simulation mode, temperature and humidity are generated in software and drift slowly across the
+default limits. The web page shows a yellow "Simulation mode" banner, and the MQTT JSON contains
+`"simulated": true`.
 
 ## Wiring
 

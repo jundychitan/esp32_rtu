@@ -19,7 +19,7 @@
 // 0 = read the real AHT25 sensor
 // The simulated values drift slowly and periodically cross the default
 // limits, so the LOW / HIGH alarm flags can be tested as well.
-#define SIMULATE_SENSOR      1
+#define SIMULATE_SENSOR      0
 
 // ================================================================
 // Hardware
