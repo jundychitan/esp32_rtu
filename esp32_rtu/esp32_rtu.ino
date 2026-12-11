@@ -36,6 +36,7 @@
  *   auth.*          admin password, login sessions, lockout
  *   time_sync.*     device clock set from the MQTT server time broadcast
  *   record_timer.*  marks one reading per record interval for database saving
+ *   system_stats.*  CPU load and memory usage for the Status table
  * ==================================================================
  */
 
@@ -46,6 +47,7 @@
 #include "telemetry.h"
 #include "history.h"
 #include "record_timer.h"
+#include "system_stats.h"
 #include <ArduinoJson.h>
 #include "web_ui.h"
 
@@ -127,6 +129,7 @@ void setup() {
   WifiMgr::begin();      // 3. AP + station (waits briefly for the saved network)
   MqttMgr::begin();      // 4. MQTT client (connects from loop())
   WebUi::begin();        // 5. web server
+  SystemStats::begin();  // 6. CPU / memory figures
 
   Serial.printf("[MAIN] Ready. Open http://%s (AP '%s')",
                 WifiMgr::apIp().c_str(), config.apSsid.c_str());
@@ -135,10 +138,14 @@ void setup() {
 }
 
 void loop() {
+  SystemStats::loopStart();   // CPU load: start of busy time
+
   WebUi::loop();          // serve web clients
   WifiMgr::loop();        // keep the station link up
   MqttMgr::loop();        // keep the MQTT link up
   handleReadInterval();   // periodic read + publish
   handleResetButton();    // BOOT long-press = factory reset
+
+  SystemStats::loopEnd();     // CPU load: end of busy time
   delay(2);               // yield to the Wi-Fi stack
 }

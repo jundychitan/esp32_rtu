@@ -139,6 +139,18 @@ device's Wi-Fi network.
 > The web pages use plain HTTP, so the password is not encrypted on the network. Use the configuration
 > pages from a trusted network, or from the device's own Access Point.
 
+## CPU and memory status
+
+The Status table on the Monitor page includes three rows, updated every 2 seconds:
+
+- **CPU load**: the share of time the main program (`loop()`) spends working rather than waiting,
+  averaged over 1 second, plus the chip model and clock speed. This measures the core that runs the
+  sketch. The Wi-Fi stack runs on the other core and is not included, because the Arduino ESP32 core
+  doesn't enable FreeRTOS run-time statistics.
+- **Memory (RAM)**: heap used and free, and the lowest free value since start-up. If the lowest value
+  keeps falling over days, memory is leaking.
+- **Program storage**: flash used by the program, out of the space its partition allows.
+
 ## Trend charts
 
 The Monitor page shows two line charts, one for temperature and one for humidity, with the configured
@@ -219,5 +231,6 @@ You can erase all settings in either of two ways:
 | `web_ui.*`          | Web server, HTML pages, form handling                   |
 | `auth.*`            | Admin password check, login sessions, lockout           |
 | `record_timer.*`    | Marks one reading per record interval for saving        |
+| `system_stats.*`    | CPU load and memory usage for the Status table          |
 | `time_sync.*`       | Device clock synced from `server_data/timeSync` (PHT)   |
 | `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |

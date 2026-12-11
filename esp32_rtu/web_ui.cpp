@@ -14,6 +14,7 @@
 #include "auth.h"
 #include "time_sync.h"
 #include "record_timer.h"
+#include "system_stats.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -308,6 +309,9 @@ void handleRoot() {
  <tr><td>MQTT</td><td id='mqtt'>--</td></tr>
  <tr><td>Time sync</td><td id='tsync'>--</td></tr>
  <tr><td>Uptime</td><td id='up'>--</td></tr>
+ <tr><td>CPU load</td><td id='cpu'>--</td></tr>
+ <tr><td>Memory (RAM)</td><td id='ram'>--</td></tr>
+ <tr><td>Program storage</td><td id='flash'>--</td></tr>
 </table></div>
 <a class='btn' href='/device'>Device Configuration</a>
 <a class='btn' href='/settings'>Program Settings</a>
@@ -338,9 +342,22 @@ function refresh(){
   $('ap').textContent=d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')';
   $('mqtt').textContent=d.mqtt;
   $('up').textContent=fmtUp(d.uptime_s);
+  showSystem(d.system);
   H.lim=d.limits; H.sim=!!d.simulated;
   if(d.reading_ts!==H.ts){H.ts=d.reading_ts;loadHistory();}
  }).catch(function(){});
+}
+
+/* ---------------- CPU and memory ---------------- */
+function kb(b){return Math.round(b/1024)+' KB';}
+function pct(a,b){return b?Math.round(100*a/b)+'%':'--';}
+function showSystem(s){
+ if(!s)return;
+ $('cpu').textContent=s.cpu_load.toFixed(1)+'% (main program) \u00B7 '+s.chip+', '+s.cpu_cores+' cores @ '+s.cpu_mhz+' MHz';
+ var used=s.heap_total-s.heap_free;
+ $('ram').textContent=kb(used)+' used of '+kb(s.heap_total)+' ('+pct(used,s.heap_total)+') \u00B7 '+
+  kb(s.heap_free)+' free, lowest '+kb(s.heap_min_free)+' since start';
+ $('flash').textContent=kb(s.sketch_size)+' of '+kb(s.sketch_space)+' ('+pct(s.sketch_size,s.sketch_space)+')';
 }
 
 /* ---------------- Trend charts ----------------
@@ -533,6 +550,9 @@ void handleApiData() {
   wifi["ap_ssid"]   = config.apSsid;
   wifi["ap_ip"]     = WifiMgr::apIp();
   doc["mqtt"]       = MqttMgr::stateText();
+
+  // CPU and memory usage for the Status table
+  SystemStats::fill(doc["system"].to<JsonObject>());
 
   String out;
   serializeJson(doc, out);
