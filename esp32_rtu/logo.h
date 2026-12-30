@@ -2,7 +2,8 @@
  * logo.h
  * ------------------------------------------------------------------
  * DEC company logo (PNG, 200 x 161 px), embedded in the firmware and
- * served by the web server at /logo.png.
+ * served by the web server at /logo.png. Used in the page header and
+ * as the browser favicon (also answered at /favicon.ico).
  *
  * Generated from the original artwork. To change the logo, convert a
  * new PNG to a byte array (for example with `xxd -i logo.png`) and

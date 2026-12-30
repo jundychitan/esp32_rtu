@@ -318,4 +318,4 @@ You can erase all settings in either of two ways:
 | `record_timer.*`    | Marks one reading per record interval for saving        |
 | `system_stats.*`    | CPU load and memory usage for the Status table          |
 | `time_sync.*`       | Device clock synced from `server_data/timeSync` (PHT)   |
-| `logo.h`            | DEC logo (PNG bytes), served at `/logo.png`             |
+| `logo.h`            | DEC logo (PNG bytes): page header and favicon (`/logo.png`, `/favicon.ico`) |

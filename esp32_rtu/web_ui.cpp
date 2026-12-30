@@ -97,6 +97,9 @@ String pageStart(const String& title) {
   h.reserve(4096);
   h += F("<!DOCTYPE html><html><head><meta charset='utf-8'>"
          "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+         // Favicon = the DEC logo (same as the Modbus relay controller)
+         "<link rel='icon' type='image/png' href='/logo.png'>"
+         "<link rel='apple-touch-icon' href='/logo.png'>"
          "<title>");
   if (!config.sensorName.isEmpty()) {     // browser tab: "Freezer 1 - Monitor"
     h += htmlEscape(config.sensorName);
@@ -1143,6 +1146,7 @@ namespace WebUi {
 void begin() {
   server.on("/",              HTTP_GET,  handleRoot);
   server.on("/logo.png",      HTTP_GET,  handleLogo);
+  server.on("/favicon.ico",   HTTP_GET,  handleLogo);   // browsers that ask directly
   server.on("/api/data",      HTTP_GET,  handleApiData);
   server.on("/api/scan",      HTTP_GET,  protectApi(handleApiScan));
   server.on("/api/history",   HTTP_GET,  []() {
