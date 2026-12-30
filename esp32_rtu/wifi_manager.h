@@ -2,8 +2,10 @@
  * wifi_manager.h
  * ------------------------------------------------------------------
  * Wi-Fi handling in AP + Station mode (WIFI_AP_STA):
- *   - The soft-AP is always on, so the configuration pages can always
- *     be reached at http://192.168.4.1
+ *   - The soft-AP (SSID = MAC address) is on for 5 minutes after boot.
+ *     After that it switches off if "AP auto-off" is enabled and the
+ *     station is connected; it comes back if the station is down for 60 s.
+ *     While it is on, the pages can be reached at http://192.168.4.1
  *   - If a station network is stored, the device joins it at boot and
  *     reconnects automatically whenever the link drops.
  *   - Asynchronous network scanning for the configuration page.
@@ -24,7 +26,10 @@ namespace WifiMgr {
 
   bool   staConnected();
   String staIp();
-  String apIp();
+  String apIp();          // "" while the AP is switched off
+
+  /** True while the Access Point is on (see the AP window in wifi_manager.cpp). */
+  bool   apIsActive();
   int    staRssi();
 
   /** Start an asynchronous scan (ignored if one is running). */

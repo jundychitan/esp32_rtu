@@ -86,13 +86,27 @@ The Monitor page's Status table shows which pins are in use and whether the sens
 3. On **Device Configuration**:
    - Click *Scan for networks*, pick your network, enter its password and click *Save & Connect*.
    - Enter your MQTT server, port, username/password and base topic, then click *Save MQTT*.
-   - You can also change the AP name and password here.
+   - You can also change the AP password and the AP auto-off option here.
 4. On **Program Settings**, set the sensor name and location, the temperature/humidity limits, the read interval and the record interval.
 
 All settings are stored in flash. On later power-ups the device joins the saved Wi-Fi network and MQTT
-server on its own. The Access Point stays on, so the web pages are always available at `192.168.4.1`.
-When the device is on your network, the pages are also at its station IP, which the Monitor page and the
-serial log both show.
+server on its own. When the device is on your network, the pages are at its station IP, which the
+Monitor page and the serial log both show.
+
+### Access Point behaviour
+
+This matches the Modbus relay controller:
+
+- The AP name (SSID) is always the device **MAC address** and cannot be changed. Only the password can be
+  changed (default `12345678`, 8 to 63 characters).
+- The AP is **on for 5 minutes after power-up**. After that it switches off, but only if
+  *Disable AP 5 min after boot* is set to *Yes* (the default) **and** the device is connected to your
+  Wi-Fi network.
+- **Fail-safe:** if the Wi-Fi connection is down for 60 seconds, the AP comes back by itself. It also
+  comes back at once if the saved network is forgotten, so the device can never become unreachable.
+- Set the option to *No* to keep the AP on all the time.
+- To reach the AP after it has switched off, power-cycle the device and connect within 5 minutes.
+- The Monitor page shows whether the AP is on. The MQTT data includes `"ap": true/false`.
 
 > **Why the default password is `12345678`, not `123456`:** WPA2 requires a passphrase of 8 to 63
 > characters. The ESP32 refuses to start an Access Point with a 6-character password, so it would
@@ -222,12 +236,13 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
   "record_interval_min": 5,
   "record": true,
   "rssi": -61,
+  "ap": false,
   "uptime_s": 1234
 }
 ```
 
 `mac` is the chip's factory-programmed MAC address. It is unique per device and never changes, even
-after a factory reset or a change of AP name, so the backend can use it to identify and enrol sensors.
+after a factory reset, so the backend can use it to identify and enrol sensors.
 It is also shown on the Monitor page and in the page header. `device` is the same MAC without colons,
 kept for compatibility.
 

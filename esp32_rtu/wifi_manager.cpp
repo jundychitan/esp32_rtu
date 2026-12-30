@@ -14,9 +14,16 @@ namespace {
   bool     reconnectRequested = false;
   uint32_t reconnectAtMs      = 0;
   bool     wasConnected       = false;
+  bool     apActive           = false;
+  uint32_t disconnectedSinceMs = 0;   // when the station link was lost
+  uint32_t lastApFailMs       = 0;    // last failed AP start (retry at most every 10 s)
+  bool     apFailed           = false;
 
-  /** Start the soft-AP with the configured credentials. */
+  /** Start the soft-AP (SSID = MAC address) if it is not running. */
   void startAccessPoint() {
+    if (apActive) return;
+    if (apFailed && millis() - lastApFailMs < 10000) return;
+    WiFi.mode(WIFI_AP_STA);
     bool ok = WiFi.softAP(config.apSsid.c_str(), config.apPassword.c_str());
     if (!ok) {
       // Invalid stored password (e.g. too short): fall back to the default
@@ -24,8 +31,42 @@ namespace {
       config.apPassword = DEFAULT_AP_PASSWORD;
       ok = WiFi.softAP(config.apSsid.c_str(), config.apPassword.c_str());
     }
+    apActive = ok;
+    apFailed = !ok;
+    if (!ok) lastApFailMs = millis();
     Serial.printf("[WIFI] AP '%s' %s, IP %s\n", config.apSsid.c_str(),
                   ok ? "started" : "FAILED", WiFi.softAPIP().toString().c_str());
+  }
+
+  /** Switch the soft-AP off and keep only the station link. */
+  void stopAccessPoint() {
+    if (!apActive) return;
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_STA);
+    apActive = false;
+    Serial.println("[WIFI] AP disabled (station connected, AP auto-off enabled)");
+  }
+
+  /**
+   * Access Point window (same behaviour as the Modbus relay controller):
+   *  - The AP is on for AP_ACTIVE_WINDOW_MS (5 min) after boot.
+   *  - After that it is switched off, but only if "AP auto-off" is enabled
+   *    AND the station is connected to the Wi-Fi network.
+   *  - Fail-safe: if the station has been disconnected for AP_FAILSAFE_MS
+   *    (60 s), or no network is configured, the AP comes back, so the
+   *    device can never become unreachable.
+   */
+  void handleApWindow(uint32_t now, bool connected) {
+    const bool windowOver = now > AP_ACTIVE_WINDOW_MS;
+    if (windowOver && config.apAutoOff && connected) {
+      stopAccessPoint();
+    } else if (!apActive && !connected &&
+               (config.staSsid.isEmpty() || now - disconnectedSinceMs > AP_FAILSAFE_MS)) {
+      Serial.println("[WIFI] Station down - bringing the AP back");
+      startAccessPoint();
+    } else if (!apActive && !config.apAutoOff) {
+      startAccessPoint();   // auto-off was switched off on the web page
+    }
   }
 
   /** Begin connecting to the stored station network (non-blocking). */
@@ -97,8 +138,11 @@ void loop() {
       Serial.printf("[WIFI] Connected, IP %s\n", WiFi.localIP().toString().c_str());
     } else {
       Serial.println("[WIFI] Station link lost");
+      disconnectedSinceMs = now;
     }
   }
+
+  handleApWindow(now, connected);
 
   // Periodically retry the saved network while disconnected.
   // Skipped during a scan because both use the same radio.
@@ -115,7 +159,8 @@ void requestStaReconnect() {
 
 bool   staConnected() { return WiFi.status() == WL_CONNECTED; }
 String staIp()        { return staConnected() ? WiFi.localIP().toString() : String(""); }
-String apIp()         { return WiFi.softAPIP().toString(); }
+String apIp()         { return apActive ? WiFi.softAPIP().toString() : String(""); }
+bool   apIsActive()   { return apActive; }
 int    staRssi()      { return staConnected() ? WiFi.RSSI() : 0; }
 
 void startScan() {

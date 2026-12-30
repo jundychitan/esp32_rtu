@@ -97,6 +97,8 @@
 // ================================================================
 #define STA_CONNECT_TIMEOUT_MS   15000   // Wait at boot for the saved Wi-Fi
 #define STA_RETRY_INTERVAL_MS    30000   // Retry the saved Wi-Fi this often
+#define AP_ACTIVE_WINDOW_MS      (5UL * 60UL * 1000UL)  // AP stays up 5 min after boot
+#define AP_FAILSAFE_MS           60000   // Station down this long => AP back on
 #define MQTT_RETRY_INTERVAL_MS   5000    // Retry the MQTT broker this often
 
 // ================================================================
@@ -107,8 +109,9 @@ struct DeviceConfig {
   String   adminPassword;
 
   // Access Point (soft-AP) credentials
-  String   apSsid;
+  String   apSsid;         // always the MAC address (not stored, not editable)
   String   apPassword;
+  bool     apAutoOff;      // true = switch the AP off 5 min after boot (only if STA connected)
 
   // Station (client) credentials of the Wi-Fi network to join
   String   staSsid;

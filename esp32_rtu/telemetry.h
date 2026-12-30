@@ -25,6 +25,7 @@
  *   "record_interval_min": 5,
  *   "record": true,                 // MQTT only: true = save to database
  *   "rssi": -61,
+ *   "ap": false,                    // Access Point on (true) or switched off
  *   "uptime_s": 1234
  * }
  */

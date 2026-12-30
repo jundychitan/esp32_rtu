@@ -14,7 +14,7 @@ namespace {
   const char* NVS_NAMESPACE = "rtu";
 
   const char* K_ADMIN_PW  = "admin_pass";
-  const char* K_AP_SSID   = "ap_ssid";
+  const char* K_AP_OFF    = "ap_off";
   const char* K_AP_PASS   = "ap_pass";
   const char* K_STA_SSID  = "sta_ssid";
   const char* K_STA_PASS  = "sta_pass";
@@ -68,9 +68,10 @@ void load() {
   // Web admin password
   config.adminPassword = prefs.getString(K_ADMIN_PW, DEFAULT_ADMIN_PASSWORD);
 
-  // Access Point: SSID defaults to the MAC address
-  config.apSsid      = prefs.getString(K_AP_SSID, mac);
+  // Access Point: the SSID is always the MAC address
+  config.apSsid      = mac;
   config.apPassword  = prefs.getString(K_AP_PASS, DEFAULT_AP_PASSWORD);
+  config.apAutoOff   = prefs.getBool(K_AP_OFF, true);
 
   // Station: empty SSID means "not configured"
   config.staSsid     = prefs.getString(K_STA_SSID, "");
@@ -97,7 +98,7 @@ void load() {
   prefs.end();
 
   // Guard against corrupted / out-of-range values
-  if (config.apSsid.isEmpty()) config.apSsid = mac;
+  if (config.apPassword.length() < 8) config.apPassword = DEFAULT_AP_PASSWORD;
   if (config.adminPassword.isEmpty()) config.adminPassword = DEFAULT_ADMIN_PASSWORD;
   if (config.readIntervalSec < MIN_READ_INTERVAL_S ||
       config.readIntervalSec > MAX_READ_INTERVAL_S) {
@@ -116,7 +117,7 @@ void save() {
   prefs.begin(NVS_NAMESPACE, false);  // read-write
 
   prefs.putString(K_ADMIN_PW, config.adminPassword);
-  prefs.putString(K_AP_SSID,  config.apSsid);
+  prefs.putBool(K_AP_OFF,     config.apAutoOff);
   prefs.putString(K_AP_PASS,  config.apPassword);
   prefs.putString(K_STA_SSID, config.staSsid);
   prefs.putString(K_STA_PASS, config.staPassword);

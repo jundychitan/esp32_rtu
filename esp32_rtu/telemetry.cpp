@@ -56,6 +56,7 @@ void fill(JsonDocument& doc) {
   doc["interval_s"]          = config.readIntervalSec;
   doc["record_interval_min"] = config.recordIntervalMin;
   doc["rssi"]       = WifiMgr::staRssi();
+  doc["ap"]         = WifiMgr::apIsActive();   // Access Point on/off
   doc["uptime_s"]   = millis() / 1000;
 }
 

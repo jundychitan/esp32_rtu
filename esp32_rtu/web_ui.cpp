@@ -135,13 +135,13 @@ String messageBanner() {
 
   // Fixed messages only: user input is never echoed back
   struct { const char* code; const char* text; bool error; } const MESSAGES[] = {
-    {"ap_saved",       "Access Point settings saved. The device is restarting - reconnect to the new AP.", false},
+    {"ap_saved",       "AP password changed. The device is restarting - reconnect to the AP with the new password.", false},
+    {"ap_settings_saved", "Access Point settings saved.", false},
     {"wifi_saved",     "Wi-Fi settings saved. Connecting... (clients on the AP may briefly disconnect)", false},
     {"wifi_forgotten", "Saved Wi-Fi network removed.", false},
     {"mqtt_saved",     "MQTT settings saved. Reconnecting to the broker...", false},
     {"settings_saved", "Settings saved and applied.", false},
     {"restarting",     "The device is restarting...", false},
-    {"err_ap_ssid",    "AP name must be 1 to 32 characters.", true},
     {"err_ap_pass",    "AP password must be 8 to 63 characters (WPA2 requirement).", true},
     {"err_sta_ssid",   "Please select or type a Wi-Fi network name (max 32 characters).", true},
     {"err_mqtt_port",  "MQTT port must be between 1 and 65535.", true},
@@ -341,7 +341,7 @@ function refresh(){
   $('wifi').textContent=d.wifi.connected?d.wifi.ssid:(d.wifi.ssid?'Connecting to '+d.wifi.ssid+'...':'Not configured');
   $('ip').textContent=d.wifi.ip||'--';
   $('rssi').textContent=d.wifi.connected?d.rssi+' dBm':'--';
-  $('ap').textContent=d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')';
+  $('ap').textContent=d.wifi.ap_active?'On \u00B7 '+d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')':'Off (auto-off, Wi-Fi connected)';
   $('mqtt').textContent=d.mqtt;
   $('up').textContent=fmtUp(d.uptime_s);
   showSystem(d.system);
@@ -553,6 +553,7 @@ void handleApiData() {
   wifi["ip"]        = WifiMgr::staIp();
   wifi["ap_ssid"]   = config.apSsid;
   wifi["ap_ip"]     = WifiMgr::apIp();
+  wifi["ap_active"] = WifiMgr::apIsActive();
   doc["mqtt"]       = MqttMgr::stateText();
 
   // Sensor wiring for the Status table
@@ -582,12 +583,23 @@ void handleDevicePage() {
   }
 
   // ---- Access Point ----
-  h += F("<div class='card'><h2>Access Point</h2><form method='POST' action='/save/ap'>"
-         "<label>AP name (SSID)</label><input name='ap_ssid' maxlength='32' required value='");
+  h += F("<div class='card'><h2>Access Point</h2><p>Status: <b>");
+  if (WifiMgr::apIsActive()) h += "On (" + WifiMgr::apIp() + ")";
+  else                       h += F("Off (auto-off: Wi-Fi network connected)");
+  h += F("</b></p><form method='POST' action='/save/ap'>"
+         "<label>AP name (SSID)</label><input value='");
   h += htmlEscape(config.apSsid);
-  h += F("'><label>AP password</label>"
+  h += F("' disabled><p class='hint'>Always the device MAC address.</p>"
+         "<label>AP password</label>"
          "<input name='ap_pass' type='password' maxlength='63' placeholder='Leave blank to keep current'>"
-         "<p class='hint'>8-63 characters. The device restarts after saving.</p>"
+         "<p class='hint'>8-63 characters. The device restarts if the password is changed.</p>"
+         "<label>Disable AP 5 min after boot (only when the Wi-Fi network is connected)</label>"
+         "<select name='ap_auto_off'><option value='1'");
+  if (config.apAutoOff) h += F(" selected");
+  h += F(">Yes</option><option value='0'");
+  if (!config.apAutoOff) h += F(" selected");
+  h += F(">No, keep AP + Wi-Fi</option></select>"
+         "<p class='hint'>The AP comes back by itself if the Wi-Fi connection is down for 60 s.</p>"
          "<button class='btn' type='submit'>Save AP</button></form></div>");
 
   // ---- Station Wi-Fi ----
@@ -714,20 +726,23 @@ void handleApiScan() {
 }
 
 void handleSaveAp() {
-  String ssid = server.arg("ap_ssid");
-  ssid.trim();
   const String pass = server.arg("ap_pass");
-
-  if (ssid.isEmpty() || ssid.length() > 32)                 return redirect("/device", "err_ap_ssid");
   if (!pass.isEmpty() && (pass.length() < 8 || pass.length() > 63))
-                                                            return redirect("/device", "err_ap_pass");
+    return redirect("/device", "err_ap_pass");
 
-  config.apSsid = ssid;
-  if (!pass.isEmpty()) config.apPassword = pass;  // blank = keep current
+  // The AP window logic in WifiMgr::loop() applies this immediately
+  config.apAutoOff = server.arg("ap_auto_off") == "1";
+
+  const bool passChanged = !pass.isEmpty() && pass != config.apPassword;
+  if (passChanged) config.apPassword = pass;   // blank = keep current
   ConfigStore::save();
 
-  redirect("/device", "ap_saved");
-  scheduleRestart();  // the AP restarts with the new credentials
+  if (passChanged) {
+    redirect("/device", "ap_saved");
+    scheduleRestart();                         // the AP restarts with the new password
+  } else {
+    redirect("/device", "ap_settings_saved");
+  }
 }
 
 void handleSaveWifi() {
