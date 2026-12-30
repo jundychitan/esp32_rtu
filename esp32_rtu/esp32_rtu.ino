@@ -4,7 +4,8 @@
  * ==================================================================
  *
  *  Board  : ESP32 Dev Module (ESP32-D0WD, "ESP32D")
- *  Sensor : AHT25 on I2C (SDA = GPIO21, SCL = GPIO22, 3.3 V)
+ *  Sensor : AHT25 on I2C, 3.3 V. Standard SDA = GPIO21, SCL = GPIO22;
+ *           alternative SDA = GPIO1, SCL = GPIO2 (Device Configuration page)
  *
  *  Features
  *   - Wi-Fi in AP + Station mode (WIFI_AP_STA)

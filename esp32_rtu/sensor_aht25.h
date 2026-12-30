@@ -17,7 +17,10 @@ struct SensorReading {
 };
 
 namespace Sensor {
-  /** Initialise I2C and the sensor. Returns true if the sensor answered. */
+  /**
+   * Initialise I2C on the selected pins (ConfigStore::i2cSdaPin() /
+   * i2cSclPin()) and the sensor. Returns true if the sensor answered.
+   */
   bool begin();
 
   /**

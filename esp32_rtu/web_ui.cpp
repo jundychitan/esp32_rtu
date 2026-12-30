@@ -53,7 +53,7 @@ td{padding:6px 4px;border-bottom:1px solid #eee}
 td:first-child{color:#666;width:45%}
 label{display:block;margin:10px 0 4px;font-weight:bold;font-size:.9em}
 input,select{width:100%;padding:8px;border:1px solid #bbb;border-radius:4px;font-size:1em}
-input[type=checkbox]{width:auto}
+input[type=checkbox],input[type=radio]{width:auto;margin-right:6px}
 .row{display:flex;gap:10px}.row>div{flex:1}
 .btn{display:inline-block;padding:10px 18px;margin:6px 6px 0 0;border:none;border-radius:4px;background:#1f4e79;color:#fff;font-size:1em;text-decoration:none;cursor:pointer}
 .btn.grey{background:#6c757d}.btn.red{background:#c0392b}
@@ -153,6 +153,7 @@ String messageBanner() {
     {"err_record",     "Record interval must be between 1 and 1440 minutes.", true},
     {"err_location",   "Location must be at most 64 characters.", true},
     {"err_name",       "Sensor name must be at most 32 characters.", true},
+    {"i2c_saved",      "Sensor wiring saved. The device is restarting to use the new pins.", false},
     {"pw_saved",       "Admin password changed. Other logged-in browsers were logged out.", false},
     {"err_pw_current", "Current password is wrong.", true},
     {"err_pw_len",     "New password must be 6 to 32 characters.", true},
@@ -302,6 +303,7 @@ void handleRoot() {
 </div>
 <div class='card'><h2>Status</h2><table>
  <tr><td>MAC address (sensor ID)</td><td id='mac'>--</td></tr>
+ <tr><td>Sensor</td><td id='sens'>--</td></tr>
  <tr><td>Wi-Fi network</td><td id='wifi'>--</td></tr>
  <tr><td>Station IP</td><td id='ip'>--</td></tr>
  <tr><td>Signal (RSSI)</td><td id='rssi'>--</td></tr>
@@ -343,6 +345,8 @@ function refresh(){
   $('mqtt').textContent=d.mqtt;
   $('up').textContent=fmtUp(d.uptime_s);
   showSystem(d.system);
+  if(d.sensor)$('sens').textContent=(d.simulated?'Simulated':(d.sensor.present?'AHT25 detected':'AHT25 NOT found'))+
+   ' \u00B7 SDA GPIO'+d.sensor.sda+', SCL GPIO'+d.sensor.scl;
   H.lim=d.limits; H.sim=!!d.simulated;
   if(d.reading_ts!==H.ts){H.ts=d.reading_ts;loadHistory();}
  }).catch(function(){});
@@ -551,6 +555,12 @@ void handleApiData() {
   wifi["ap_ip"]     = WifiMgr::apIp();
   doc["mqtt"]       = MqttMgr::stateText();
 
+  // Sensor wiring for the Status table
+  JsonObject sensor = doc["sensor"].to<JsonObject>();
+  sensor["present"] = Sensor::isPresent();
+  sensor["sda"]     = ConfigStore::i2cSdaPin();
+  sensor["scl"]     = ConfigStore::i2cSclPin();
+
   // CPU and memory usage for the Status table
   SystemStats::fill(doc["system"].to<JsonObject>());
 
@@ -614,6 +624,25 @@ void handleDevicePage() {
   h += F("'><p class='hint'>Readings are published to <i>&lt;base topic&gt;/data</i>, online/offline "
          "to <i>&lt;base topic&gt;/status</i>. Leave the server empty to disable MQTT.</p>"
          "<button class='btn' type='submit'>Save MQTT</button></form></div>");
+
+  // ---- Sensor wiring (I2C pins) ----
+  h += F("<div class='card'><h2>Sensor Wiring (I2C pins)</h2>"
+         "<p>Currently: <b>SDA = GPIO");
+  h += String(ConfigStore::i2cSdaPin());
+  h += F(", SCL = GPIO");
+  h += String(ConfigStore::i2cSclPin());
+  h += F("</b></p><form method='POST' action='/save/i2c'>"
+         "<label><input type='radio' name='i2c' value='std'");
+  if (!config.i2cAltPins) h += F(" checked");
+  h += F("> Standard: SDA = GPIO21, SCL = GPIO22 (recommended)</label>"
+         "<label><input type='radio' name='i2c' value='alt'");
+  if (config.i2cAltPins) h += F(" checked");
+  h += F("> Alternative: SDA = GPIO1, SCL = GPIO2</label>"
+         "<p class='hint'><b>Alternative wiring notes:</b> GPIO1 is the Serial TX pin, so the "
+         "Serial Monitor goes silent once the sensor starts. GPIO2 is a boot pin: if uploading "
+         "fails, unplug the sensor wire from GPIO2 while uploading. On boards with an LED on "
+         "GPIO2, the LED may glow and readings may be unreliable. The device restarts after saving.</p>"
+         "<button class='btn' type='submit'>Save Wiring</button></form></div>");
 
   // ---- Admin password ----
   h += F("<div class='card' id='adminpw'><h2>Admin Password</h2>"
@@ -818,6 +847,20 @@ void handleLogout() {
   server.send(303, "text/plain", "");
 }
 
+void handleSaveI2c() {
+  const String choice = server.arg("i2c");
+  if (choice != "std" && choice != "alt") return redirect("/device");
+
+  const bool alt = (choice == "alt");
+  if (alt == config.i2cAltPins) return redirect("/device");   // nothing changed
+
+  config.i2cAltPins = alt;
+  ConfigStore::save();
+  Serial.printf("[WEB] I2C wiring changed to %s - restarting\n", alt ? "GPIO1/2" : "GPIO21/22");
+  redirect("/device", "i2c_saved");
+  scheduleRestart();   // the I2C bus is set up once at start-up
+}
+
 void handleSavePassword() {
   const String current = server.arg("pw_cur");
   const String newPw   = server.arg("pw_new");
@@ -951,6 +994,7 @@ void begin() {
   server.on("/save/wifi",     HTTP_POST, protectPage(handleSaveWifi,     "/device"));
   server.on("/save/mqtt",     HTTP_POST, protectPage(handleSaveMqtt,     "/device"));
   server.on("/save/password", HTTP_POST, protectPage(handleSavePassword, "/device"));
+  server.on("/save/i2c",      HTTP_POST, protectPage(handleSaveI2c,      "/device"));
   server.on("/restart",       HTTP_POST, protectPage(handleRestart,      "/device"));
   server.on("/factory-reset", HTTP_POST, protectPage(handleFactoryReset, "/device"));
 

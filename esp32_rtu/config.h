@@ -24,8 +24,17 @@
 // ================================================================
 // Hardware
 // ================================================================
-#define I2C_SDA_PIN          21      // AHT25 SDA
-#define I2C_SCL_PIN          22      // AHT25 SCL
+// AHT25 I2C pins. Two wirings can be chosen on the Device Configuration
+// page (stored in NVS, applied after a restart):
+//   Standard   : SDA = GPIO21, SCL = GPIO22   (recommended)
+//   Alternative: SDA = GPIO1,  SCL = GPIO2
+// GPIO1 is the Serial TX pin: with the alternative wiring the Serial
+// Monitor goes silent once the sensor starts. GPIO2 is a boot strapping
+// pin (and drives the on-board LED on many boards): see README.
+#define I2C_SDA_PIN          21      // standard SDA
+#define I2C_SCL_PIN          22      // standard SCL
+#define ALT_I2C_SDA_PIN      1       // alternative SDA (U0TXD)
+#define ALT_I2C_SCL_PIN      2       // alternative SCL (strapping pin)
 #define RESET_BUTTON_PIN     0       // On-board BOOT button (active LOW)
 #define RESET_HOLD_MS        5000    // Hold BOOT this long => factory reset
 
@@ -96,6 +105,9 @@ struct DeviceConfig {
   String   mqttPassword;
   String   mqttTopic;      // Base topic: data -> <topic>/data, status -> <topic>/status
 
+  // Hardware
+  bool     i2cAltPins;     // false = GPIO21/22 (standard), true = GPIO1/2
+
   // Main program settings
   String   sensorName;     // Friendly name of the sensor, e.g. "Freezer 1"
   String   location;       // Where the sensor is installed, e.g. "Server room 2"
@@ -125,6 +137,10 @@ namespace ConfigStore {
 
   /** Device MAC address in standard notation, e.g. "A4:CF:12:34:56:78". */
   String macAddress();
+
+  /** The I2C pins selected for the sensor (standard or alternative wiring). */
+  inline int i2cSdaPin() { return config.i2cAltPins ? ALT_I2C_SDA_PIN : I2C_SDA_PIN; }
+  inline int i2cSclPin() { return config.i2cAltPins ? ALT_I2C_SCL_PIN : I2C_SCL_PIN; }
 }
 
 /**

@@ -22,14 +22,34 @@ default limits. The web page shows a yellow "Simulation mode" banner, and the MQ
 
 ## Wiring
 
-| AHT25 | ESP32   |
-|-------|---------|
-| VCC   | 3V3     |
-| GND   | GND     |
-| SDA   | GPIO 21 |
-| SCL   | GPIO 22 |
+Choose one of two wirings on **Device Configuration → Sensor Wiring (I2C pins)**. The device restarts to
+apply a change. The default is *Standard*, and a factory reset returns to it.
 
-You can change the pins in `esp32_rtu/config.h` (`I2C_SDA_PIN`, `I2C_SCL_PIN`).
+| AHT25 | ESP32: Standard (recommended) | ESP32: Alternative |
+|-------|-------------------------------|--------------------|
+| VCC   | 3V3                           | 3V3                |
+| GND   | GND                           | GND                |
+| SDA   | GPIO 21                       | GPIO 1             |
+| SCL   | GPIO 22                       | GPIO 2             |
+
+**Caveats of the alternative wiring (GPIO 1 / GPIO 2)**
+
+- **GPIO 1 is the Serial TX pin** (USB serial). After the sensor starts, nothing more appears in the
+  Serial Monitor; use the web page for status. Boot messages still go out on GPIO 1 for a moment at
+  power-up. That is harmless for the sensor.
+- **GPIO 2 is a boot strapping pin.** The I2C pull-up keeps it HIGH, which can stop the board from
+  entering upload mode ("Wrong boot mode detected"). If uploading fails, unplug the sensor wire from
+  GPIO 2 while uploading. Normal start-up is not affected.
+- **Many ESP32 dev boards have an LED on GPIO 2.** The LED may glow, and it can pull the line too low
+  for reliable readings. If the Status row shows "AHT25 NOT found", use the standard wiring, or remove
+  the LED or its resistor.
+- Uploading also uses GPIO 1. If an upload fails with the sensor connected, disconnect it while
+  uploading.
+
+If neither wiring suits your board, other free pins also work. Change `I2C_SDA_PIN` / `I2C_SCL_PIN`
+(or the `ALT_` pair) in `esp32_rtu/config.h`. Good choices are GPIO 25/26 or 32/33.
+
+The Monitor page's Status table shows which pins are in use and whether the sensor was found.
 
 ## Arduino IDE setup
 

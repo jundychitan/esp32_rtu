@@ -78,7 +78,19 @@ bool begin() {
   present = initHardware();
   Serial.println("[SENSOR] *** SIMULATION MODE - readings are generated, AHT25 not used ***");
 #else
-  Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
+  const int sda = ConfigStore::i2cSdaPin();
+  const int scl = ConfigStore::i2cSclPin();
+  Serial.printf("[SENSOR] I2C on SDA=GPIO%d, SCL=GPIO%d\n", sda, scl);
+
+  if (config.i2cAltPins) {
+    // GPIO1 is the Serial TX pin. Once I2C takes it over, nothing more
+    // reaches the Serial Monitor (log lines go nowhere, harmlessly).
+    Serial.println("[SENSOR] Alternative wiring: Serial Monitor output stops here. "
+                   "Use the web page for status.");
+    Serial.flush();
+  }
+
+  Wire.begin(sda, scl);
   present = initHardware();
   Serial.printf("[SENSOR] AHT25 %s\n", present ? "detected" : "NOT found - check wiring");
 #endif
