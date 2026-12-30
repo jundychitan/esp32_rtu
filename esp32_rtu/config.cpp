@@ -19,6 +19,12 @@ namespace {
   const char* K_AP_PASS   = "ap_pass";
   const char* K_STA_SSID  = "sta_ssid";
   const char* K_STA_PASS  = "sta_pass";
+  const char* K_IP_STATIC = "ipSt";
+  const char* K_IP_ADDR   = "ipAd";
+  const char* K_IP_MASK   = "ipMk";
+  const char* K_IP_GW     = "ipGw";
+  const char* K_IP_DNS1   = "ipD1";
+  const char* K_IP_DNS2   = "ipD2";
   const char* K_MQ_HOST   = "mq_host";
   const char* K_MQ_PORT   = "mq_port";
   const char* K_MQ_USER   = "mq_user";
@@ -99,6 +105,14 @@ void load() {
   config.staSsid     = prefs.getString(K_STA_SSID, "");
   config.staPassword = prefs.getString(K_STA_PASS, "");
 
+  // Station IP addressing: DHCP unless set to static
+  config.staticIp    = prefs.getBool(K_IP_STATIC, false);
+  config.ipAddr      = prefs.getString(K_IP_ADDR, "");
+  config.ipMask      = prefs.getString(K_IP_MASK, "255.255.255.0");
+  config.ipGateway   = prefs.getString(K_IP_GW, "");
+  config.ipDns1      = prefs.getString(K_IP_DNS1, "");
+  config.ipDns2      = prefs.getString(K_IP_DNS2, "");
+
   // MQTT: empty host means "MQTT disabled"
   config.mqttHost     = prefs.getString(K_MQ_HOST, "");
   config.mqttPort     = prefs.getUShort(K_MQ_PORT, DEFAULT_MQTT_PORT);
@@ -144,6 +158,12 @@ void save() {
   prefs.putString(K_AP_PASS,  config.apPassword);
   prefs.putString(K_STA_SSID, config.staSsid);
   prefs.putString(K_STA_PASS, config.staPassword);
+  prefs.putBool(K_IP_STATIC,  config.staticIp);
+  prefs.putString(K_IP_ADDR,  config.ipAddr);
+  prefs.putString(K_IP_MASK,  config.ipMask);
+  prefs.putString(K_IP_GW,    config.ipGateway);
+  prefs.putString(K_IP_DNS1,  config.ipDns1);
+  prefs.putString(K_IP_DNS2,  config.ipDns2);
 
   prefs.putString(K_MQ_HOST,  config.mqttHost);
   prefs.putUShort(K_MQ_PORT,  config.mqttPort);

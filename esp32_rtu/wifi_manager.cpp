@@ -94,11 +94,34 @@ namespace {
     Serial.printf("[MDNS] http://%s.local\n", config.deviceId.c_str());
   }
 
+  /**
+   * Static IP (if configured) must be set before every WiFi.begin();
+   * DHCP needs nothing. DNS 1 defaults to the gateway.
+   */
+  void applyIpConfig() {
+    if (!config.staticIp) return;
+    IPAddress ip, mask, gw, d1, d2;
+    if (!ip.fromString(config.ipAddr) || !mask.fromString(config.ipMask) ||
+        !gw.fromString(config.ipGateway)) {
+      Serial.println("[WIFI] Static IP settings incomplete - using DHCP");
+      return;
+    }
+    if (!d1.fromString(config.ipDns1)) d1 = gw;
+    if (!d2.fromString(config.ipDns2)) d2 = IPAddress(0, 0, 0, 0);
+    if (WiFi.config(ip, gw, mask, d1, d2)) {
+      Serial.printf("[WIFI] Static IP %s mask %s gw %s dns %s\n", config.ipAddr.c_str(),
+                    config.ipMask.c_str(), config.ipGateway.c_str(), d1.toString().c_str());
+    } else {
+      Serial.println("[WIFI] WiFi.config() failed - using DHCP");
+    }
+  }
+
   /** Begin connecting to the stored station network (non-blocking). */
   void beginStation() {
     if (config.staSsid.isEmpty()) return;
     Serial.printf("[WIFI] Connecting to '%s'...\n", config.staSsid.c_str());
     WiFi.disconnect(false, false);  // drop any old STA link, keep the AP running
+    applyIpConfig();
     WiFi.begin(config.staSsid.c_str(), config.staPassword.c_str());
     lastStaAttemptMs = millis();
   }
@@ -164,7 +187,9 @@ void loop() {
   if (connected != wasConnected) {
     wasConnected = connected;
     if (connected) {
-      Serial.printf("[WIFI] Connected, IP %s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("[WIFI] Connected (%s), IP %s mask %s gw %s\n",
+                    config.staticIp ? "static" : "DHCP", WiFi.localIP().toString().c_str(),
+                    WiFi.subnetMask().toString().c_str(), WiFi.gatewayIP().toString().c_str());
       startMdns();              // re-announce on the new connection
     } else {
       Serial.println("[WIFI] Station link lost");
@@ -193,6 +218,43 @@ String apIp()         { return apActive ? WiFi.softAPIP().toString() : String(""
 bool   apIsActive()   { return apActive; }
 String mdnsUrl()      { return "http://" + config.deviceId + ".local"; }
 void   refreshMdns()  { startMdns(); }
+
+void fillIpInfo(JsonObject obj) {
+  const bool c = staConnected();
+  auto q = [c](IPAddress a) {
+    return (c && a != IPAddress(0, 0, 0, 0)) ? a.toString() : String("");
+  };
+  obj["mode"] = config.staticIp ? "static" : "dhcp";
+  obj["ip"]   = q(WiFi.localIP());
+  obj["mask"] = q(WiFi.subnetMask());
+  obj["gw"]   = q(WiFi.gatewayIP());
+  obj["dns1"] = q(WiFi.dnsIP(0));
+  obj["dns2"] = q(WiFi.dnsIP(1));
+}
+
+namespace {
+  uint32_t ipU32(const IPAddress& a) {
+    return ((uint32_t)a[0] << 24) | ((uint32_t)a[1] << 16) | ((uint32_t)a[2] << 8) | a[3];
+  }
+}
+
+const char* checkStaticIp(const String& sIp, const String& sMask, const String& sGw,
+                          const String& sD1, const String& sD2) {
+  IPAddress ip, mask, gw, d;
+  if (!ip.fromString(sIp))                 return "err_ip_addr";
+  if (!mask.fromString(sMask))             return "err_ip_mask";
+  if (!gw.fromString(sGw))                 return "err_ip_gw";
+  if (sD1.length() && !d.fromString(sD1))  return "err_ip_dns";
+  if (sD2.length() && !d.fromString(sD2))  return "err_ip_dns";
+  const uint32_t i = ipU32(ip), m = ipU32(mask), g = ipU32(gw), inv = ~m;
+  if (m == 0 || (inv & (inv + 1)) != 0 || inv < 3)  return "err_ip_mask";   // contiguous, /30 at most
+  if ((i & m) != (g & m))                           return "err_ip_subnet";
+  if ((i & inv) == 0 || (i & inv) == inv)           return "err_ip_netbc";
+  if ((g & inv) == 0 || (g & inv) == inv)           return "err_gw_netbc";
+  if (i == g)                                       return "err_ip_same";
+  if ((i >> 24) == 0 || (i >> 24) == 127 || (i >> 24) >= 224) return "err_ip_unusable";
+  return nullptr;
+}
 int    staRssi()      { return staConnected() ? WiFi.RSSI() : 0; }
 
 void startScan() {

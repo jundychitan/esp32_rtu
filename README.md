@@ -93,6 +93,26 @@ All settings are stored in flash. On later power-ups the device joins the saved 
 server on its own. When the device is on your network, the pages are at its station IP, which the
 Monitor page and the serial log both show.
 
+### Static IP
+
+As in the Modbus relay controller, the station address can be **DHCP** (the default) or **static**.
+Set it under *Device Configuration → IP Address (Wi-Fi network)*:
+
+1. Choose *Static*.
+2. Click *Copy current settings* to fill in what DHCP assigned (IP, mask, gateway, DNS). Then you
+   usually only change the IP address.
+3. Click *Save IP Settings*. The device restarts with the new address.
+
+- **DNS:** DNS 1 defaults to the gateway when left blank. DNS 2 is optional.
+- **Checks:** the same as the relay controller, run in the browser and again on the device. The mask
+  must be a valid subnet mask. The gateway must be in the same subnet as the IP. Neither may be the
+  subnet's network or broadcast address, and the IP must differ from the gateway.
+- **Pick an address outside your router's DHCP range**, or reserve it in the router.
+- **If the device can't be reached** after the change, join its own AP (SSID = MAC) at
+  `http://192.168.4.1` within 5 minutes of power-up and switch back to DHCP. If the static settings stop
+  it joining the network, the AP also comes back by itself after 60 s.
+- The Monitor page shows the mode next to the station IP, e.g. `192.168.1.50 (static)`.
+
 ### Network name (mDNS)
 
 As in the Modbus relay controller, the device announces itself with mDNS. You can open the web pages

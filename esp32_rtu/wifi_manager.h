@@ -10,11 +10,13 @@
  *     reconnects automatically whenever the link drops.
  *   - mDNS: the pages can be opened as http://<deviceId>.local, and an
  *     _http._tcp service is announced (TXT: name, location, mac, fw).
+ *   - Station IP: DHCP (default) or static address, mask, gateway, DNS.
  *   - Asynchronous network scanning for the configuration page.
  */
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
 namespace WifiMgr {
   /** Start the soft-AP and (if configured) connect to the saved network. */
@@ -38,6 +40,19 @@ namespace WifiMgr {
 
   /** Re-announce mDNS (e.g. after the sensor name or location changed). */
   void   refreshMdns();
+
+  /**
+   * Current station addressing: mode ("dhcp" / "static"), ip, mask, gw,
+   * dns1, dns2 (empty strings while not connected).
+   */
+  void   fillIpInfo(JsonObject obj);
+
+  /**
+   * Validate static IP settings (same rules as the Modbus relay controller).
+   * Returns nullptr if fine, otherwise a ?msg= error code for the web page.
+   */
+  const char* checkStaticIp(const String& ip, const String& mask, const String& gw,
+                            const String& dns1, const String& dns2);
   int    staRssi();
 
   /** Start an asynchronous scan (ignored if one is running). */

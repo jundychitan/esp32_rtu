@@ -137,6 +137,16 @@ String messageBanner() {
   struct { const char* code; const char* text; bool error; } const MESSAGES[] = {
     {"ap_saved",       "AP password changed. The device is restarting - reconnect to the AP with the new password.", false},
     {"ap_settings_saved", "Access Point settings saved.", false},
+    {"ip_saved",       "IP settings saved. The device is restarting - open it at its new address or .local name.", false},
+    {"err_ip_addr",    "Static IP: the IP address is not valid (e.g. 192.168.1.50).", true},
+    {"err_ip_mask",    "Static IP: the subnet mask is not valid (e.g. 255.255.255.0).", true},
+    {"err_ip_gw",      "Static IP: the gateway is not valid (e.g. 192.168.1.1).", true},
+    {"err_ip_dns",     "Static IP: DNS 1 or DNS 2 is not valid.", true},
+    {"err_ip_subnet",  "Static IP: the gateway is not in the same subnet as the IP address.", true},
+    {"err_ip_netbc",   "Static IP: the IP address is the network or broadcast address of the subnet.", true},
+    {"err_gw_netbc",   "Static IP: the gateway is the network or broadcast address of the subnet.", true},
+    {"err_ip_same",    "Static IP: the IP address and the gateway must be different.", true},
+    {"err_ip_unusable","Static IP: the IP address is not usable.", true},
     {"id_saved",       "Device ID saved. The device is restarting - open it at its new .local address.", false},
     {"wifi_saved",     "Wi-Fi settings saved. Connecting... (clients on the AP may briefly disconnect)", false},
     {"wifi_forgotten", "Saved Wi-Fi network removed.", false},
@@ -341,7 +351,7 @@ function refresh(){
   $('nr').textContent=d.next_record_s>0?'in '+fmtAgo(d.next_record_s):'with the next reading';
   $('age').textContent=d.reading_age_s===null?'--':d.reading_age_s;
   $('wifi').textContent=d.wifi.connected?d.wifi.ssid:(d.wifi.ssid?'Connecting to '+d.wifi.ssid+'...':'Not configured');
-  $('ip').textContent=d.wifi.ip||'--';
+  $('ip').textContent=d.wifi.ip?d.wifi.ip+' ('+d.wifi.ip_mode+')':'--';
   $('mdns').textContent=d.wifi.mdns;$('mdns').href=d.wifi.mdns;
   $('rssi').textContent=d.wifi.connected?d.rssi+' dBm':'--';
   $('ap').textContent=d.wifi.ap_active?'On \u00B7 '+d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')':'Off (auto-off, Wi-Fi connected)';
@@ -558,6 +568,7 @@ void handleApiData() {
   wifi["ap_ip"]     = WifiMgr::apIp();
   wifi["ap_active"] = WifiMgr::apIsActive();
   wifi["mdns"]      = WifiMgr::mdnsUrl();
+  wifi["ip_mode"]   = config.staticIp ? "static" : "DHCP";
   doc["mqtt"]       = MqttMgr::stateText();
 
   // Sensor wiring for the Status table
@@ -638,6 +649,84 @@ void handleDevicePage() {
          "<form method='POST' action='/save/wifi' onsubmit=\"return confirm('Forget the saved Wi-Fi network?')\">"
          "<input type='hidden' name='forget' value='1'>"
          "<button class='btn red' type='submit'>Forget network</button></form></div>");
+
+  // ---- IP address (station) ----
+  {
+    JsonDocument cur;
+    WifiMgr::fillIpInfo(cur.to<JsonObject>());
+    String curJson;
+    serializeJson(cur, curJson);
+
+    h += F("<div class='card'><h2>IP Address (Wi-Fi network)</h2><p>Current: <b>");
+    if (cur["ip"].as<String>().isEmpty()) {
+      h += F("not connected");
+    } else {
+      h += String(config.staticIp ? "Static" : "DHCP") + " &middot; IP " + cur["ip"].as<String>() +
+           " &middot; mask " + cur["mask"].as<String>() + " &middot; gateway " + cur["gw"].as<String>() +
+           " &middot; DNS " + cur["dns1"].as<String>();
+    }
+    h += F("</b></p><form method='POST' action='/save/ip' onsubmit='return ipSubmit(this)'>"
+           "<label>IP addressing</label><select name='ip_mode' id='ip_mode' onchange='ipShow()'>"
+           "<option value='dhcp'");
+    if (!config.staticIp) h += F(" selected");
+    h += F(">DHCP (automatic)</option><option value='static'");
+    if (config.staticIp) h += F(" selected");
+    h += F(">Static</option></select><div id='ip_static'>"
+           "<button type='button' class='btn grey' id='ip_copy' onclick='ipCopy()'>Copy current settings</button>"
+           "<div class='row'><div><label>IP address</label><input name='ip_addr' placeholder='192.168.1.50' inputmode='decimal' value='");
+    h += htmlEscape(config.ipAddr);
+    h += F("'></div><div><label>Subnet mask</label><input name='ip_mask' placeholder='255.255.255.0' inputmode='decimal' value='");
+    h += htmlEscape(config.ipMask);
+    h += F("'></div></div><div class='row'><div><label>Gateway</label><input name='ip_gw' placeholder='192.168.1.1' inputmode='decimal' value='");
+    h += htmlEscape(config.ipGateway);
+    h += F("'></div><div></div></div><div class='row'><div><label>DNS 1 (blank = gateway)</label><input name='ip_dns1' placeholder='192.168.1.1' inputmode='decimal' value='");
+    h += htmlEscape(config.ipDns1);
+    h += F("'></div><div><label>DNS 2 (optional)</label><input name='ip_dns2' placeholder='8.8.8.8' inputmode='decimal' value='");
+    h += htmlEscape(config.ipDns2);
+    h += F("'></div></div><p class='hint'>Pick an address outside your router's DHCP range "
+           "(or reserve it in the router). <i>Copy current settings</i> fills in what DHCP assigned, "
+           "so you usually only change the IP. If the device can't be reached afterwards, "
+           "connect to its own Wi-Fi (SSID = MAC) at http://192.168.4.1 within 5 minutes of "
+           "power-up and switch back to DHCP.</p></div>"
+           "<p id='ip_err' class='msg err' style='display:none'></p>"
+           "<p class='hint'>The device restarts after saving.</p>"
+           "<button class='btn' type='submit'>Save IP Settings</button></form></div>");
+
+    // Page script: show/hide the static fields, copy, and the same checks
+    // the device makes (so mistakes show before the restart)
+    h += F("<script>var IPCUR=");
+    h += curJson;
+    h += F(R"html(;
+function ipShow(){var st=document.getElementById('ip_mode').value==='static';
+ document.getElementById('ip_static').style.display=st?'':'none';
+ document.getElementById('ip_copy').style.display=st&&IPCUR.ip?'':'none';}
+function ipCopy(){var f=document.getElementById('ip_mode').form;
+ f.ip_addr.value=IPCUR.ip||'';f.ip_mask.value=IPCUR.mask||'';f.ip_gw.value=IPCUR.gw||'';
+ f.ip_dns1.value=IPCUR.dns1||'';f.ip_dns2.value=IPCUR.dns2||'';}
+function ipNum(v){var m=String(v).trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+ if(!m||m.slice(1).some(function(x){return +x>255;}))return null;
+ return ((+m[1]<<24)>>>0)+(+m[2]<<16)+(+m[3]<<8)+(+m[4]);}
+function ipCheck(f){
+ if(f.ip_mode.value!=='static')return '';
+ var i=ipNum(f.ip_addr.value),m=ipNum(f.ip_mask.value),g=ipNum(f.ip_gw.value);
+ if(i===null)return 'The IP address is not valid (e.g. 192.168.1.50).';
+ if(m===null)return 'The subnet mask is not valid (e.g. 255.255.255.0).';
+ if(g===null)return 'The gateway is not valid (e.g. 192.168.1.1).';
+ if(f.ip_dns1.value.trim()&&ipNum(f.ip_dns1.value)===null)return 'DNS 1 is not valid.';
+ if(f.ip_dns2.value.trim()&&ipNum(f.ip_dns2.value)===null)return 'DNS 2 is not valid.';
+ var inv=(~m)>>>0;
+ if(!m||((inv&(inv+1))>>>0)!==0||inv<3)return 'The subnet mask is not valid (e.g. 255.255.255.0).';
+ if(((i&m)>>>0)!==((g&m)>>>0))return 'The gateway is not in the same subnet as the IP address.';
+ if(((i&inv)>>>0)===0||((i&inv)>>>0)===inv)return 'The IP address is the network or broadcast address of the subnet.';
+ if(((g&inv)>>>0)===0||((g&inv)>>>0)===inv)return 'The gateway is the network or broadcast address of the subnet.';
+ if(i===g)return 'The IP address and the gateway must be different.';
+ var a=i>>>24;if(a===0||a===127||a>=224)return 'The IP address is not usable.';
+ return '';}
+function ipSubmit(f){var e=ipCheck(f),b=document.getElementById('ip_err');
+ b.textContent=e?'Static IP: '+e:'';b.style.display=e?'block':'none';return !e;}
+ipShow();
+</script>)html");
+  }
 
   // ---- MQTT ----
   h += F("<div class='card'><h2>MQTT Server</h2><p>Status: <b>");
@@ -743,6 +832,27 @@ function scan(){
 void handleApiScan() {
   if (server.hasArg("start")) WifiMgr::startScan();
   server.send(200, "application/json", WifiMgr::scanResultsJson());
+}
+
+void handleSaveIp() {
+  const bool staticIp = server.arg("ip_mode") == "static";
+  String ip = server.arg("ip_addr"), mask = server.arg("ip_mask"), gw = server.arg("ip_gw"),
+         d1 = server.arg("ip_dns1"),  d2 = server.arg("ip_dns2");
+  ip.trim(); mask.trim(); gw.trim(); d1.trim(); d2.trim();
+
+  if (staticIp) {
+    const char* err = WifiMgr::checkStaticIp(ip, mask, gw, d1, d2);
+    if (err) return redirect("/device", err);
+    config.ipAddr = ip; config.ipMask = mask; config.ipGateway = gw;
+    config.ipDns1 = d1; config.ipDns2 = d2;
+  }
+  // Switching to DHCP keeps the last static values, ready for next time
+  config.staticIp = staticIp;
+  ConfigStore::save();
+
+  Serial.printf("[WEB] IP settings changed (%s) - restarting\n", staticIp ? "static" : "DHCP");
+  redirect("/device", "ip_saved");
+  scheduleRestart();   // the new addressing is applied when Wi-Fi starts
 }
 
 void handleSaveId() {
@@ -1052,6 +1162,7 @@ void begin() {
   server.on("/save/password", HTTP_POST, protectPage(handleSavePassword, "/device"));
   server.on("/save/i2c",      HTTP_POST, protectPage(handleSaveI2c,      "/device"));
   server.on("/save/id",       HTTP_POST, protectPage(handleSaveId,       "/device"));
+  server.on("/save/ip",       HTTP_POST, protectPage(handleSaveIp,       "/device"));
   server.on("/restart",       HTTP_POST, protectPage(handleRestart,      "/device"));
   server.on("/factory-reset", HTTP_POST, protectPage(handleFactoryReset, "/device"));
 

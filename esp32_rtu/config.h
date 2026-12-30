@@ -126,6 +126,10 @@ struct DeviceConfig {
   String   staSsid;
   String   staPassword;
 
+  // Station IP addressing: DHCP (default) or static
+  bool     staticIp;       // false = DHCP
+  String   ipAddr, ipMask, ipGateway, ipDns1, ipDns2;   // dotted quads; DNS optional
+
   // MQTT broker connection parameters
   String   mqttHost;
   uint16_t mqttPort;
