@@ -93,6 +93,23 @@ All settings are stored in flash. On later power-ups the device joins the saved 
 server on its own. When the device is on your network, the pages are at its station IP, which the
 Monitor page and the serial log both show.
 
+### Network name (mDNS)
+
+As in the Modbus relay controller, the device announces itself with mDNS. You can open the web pages
+as **`http://<device-id>.local`** without knowing its IP address, both on your Wi-Fi network and on the
+device's AP.
+
+- **Default Device ID:** `rtu-` plus the last 6 digits of the MAC, e.g. `http://rtu-345678.local`.
+- **To change it:** *Device Configuration → Network Name (mDNS)*. It allows lowercase letters, digits
+  and `-`, up to 32 characters. The device restarts to apply it. The Device ID is also the host name the
+  router shows in its client list.
+- **Service record:** an `_http._tcp` service is announced with TXT entries `name`, `location`, `mac`
+  and `fw`, so network scanners and apps can find every sensor on the network.
+- **Where it shows:** the Monitor page shows the address under *Network name*. The MQTT data includes
+  it as `"hostname"`.
+- `.local` names work on Windows 10 and later, macOS, iOS and Linux. Some Android phones don't support
+  them; use the IP address there.
+
 ### Access Point behaviour
 
 This matches the Modbus relay controller:
@@ -105,7 +122,8 @@ This matches the Modbus relay controller:
 - **Fail-safe:** if the Wi-Fi connection is down for 60 seconds, the AP comes back by itself. It also
   comes back at once if the saved network is forgotten, so the device can never become unreachable.
 - Set the option to *No* to keep the AP on all the time.
-- To reach the AP after it has switched off, power-cycle the device and connect within 5 minutes.
+- After the AP has switched off, open the device at `http://<device-id>.local` or at its IP. To use the
+  AP again, power-cycle the device and connect within 5 minutes.
 - The Monitor page shows whether the AP is on. The MQTT data includes `"ap": true/false`.
 
 > **Why the default password is `12345678`, not `123456`:** WPA2 requires a passphrase of 8 to 63
@@ -220,6 +238,7 @@ The default base topic is `esp32rtu/<MAC>`. Example payload:
 {
   "mac": "A4:CF:12:34:56:78",
   "device": "A4CF12345678",
+  "hostname": "rtu-345678",
   "ip": "192.168.1.50",
   "name": "Freezer 1",
   "location": "Server room 2",
@@ -270,7 +289,7 @@ You can erase all settings in either of two ways:
 | `esp32_rtu.ino`     | `setup()` / `loop()`, read interval, BOOT-button reset  |
 | `config.*`          | Defaults, pins, persistent settings (NVS/Preferences)   |
 | `sensor_aht25.*`    | AHT25 initialisation and reading                        |
-| `wifi_manager.*`    | AP + Station mode, auto-reconnect, network scanning     |
+| `wifi_manager.*`    | AP + Station mode, AP window, mDNS, auto-reconnect, scanning |
 | `mqtt_manager.*`    | MQTT connect/reconnect, Last Will, publishing           |
 | `telemetry.*`       | Builds the JSON payload                                 |
 | `history.*`         | Last 360 readings in RAM for the trend charts           |

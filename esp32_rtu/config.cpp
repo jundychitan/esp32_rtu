@@ -13,6 +13,7 @@ namespace {
   // NVS namespace and keys (keys must be <= 15 characters)
   const char* NVS_NAMESPACE = "rtu";
 
+  const char* K_DEVICE_ID = "dev_id";
   const char* K_ADMIN_PW  = "admin_pass";
   const char* K_AP_OFF    = "ap_off";
   const char* K_AP_PASS   = "ap_pass";
@@ -60,12 +61,33 @@ namespace {
 String macId()      { return formatMac(""); }
 String macAddress() { return formatMac(":"); }
 
+String defaultDeviceId() {
+  String id = "rtu-" + macId().substring(6);
+  id.toLowerCase();
+  return id;
+}
+
+String sanitizeDeviceId(const String& in) {
+  // Valid as a DNS label (mDNS / DHCP host name)
+  String out;
+  for (size_t i = 0; i < in.length() && out.length() < 32; i++) {
+    const char c = tolower(in[i]);
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') out += c;
+    else if (c == '_' || c == ' ' || c == '.') out += '-';
+  }
+  while (out.startsWith("-")) out.remove(0, 1);
+  while (out.endsWith("-"))   out.remove(out.length() - 1);
+  if (out.isEmpty()) out = defaultDeviceId();
+  return out;
+}
+
 void load() {
   const String mac = macId();
 
   prefs.begin(NVS_NAMESPACE, true);  // read-only
 
   // Web admin password
+  config.deviceId      = sanitizeDeviceId(prefs.getString(K_DEVICE_ID, defaultDeviceId()));
   config.adminPassword = prefs.getString(K_ADMIN_PW, DEFAULT_ADMIN_PASSWORD);
 
   // Access Point: the SSID is always the MAC address
@@ -116,6 +138,7 @@ void load() {
 void save() {
   prefs.begin(NVS_NAMESPACE, false);  // read-write
 
+  prefs.putString(K_DEVICE_ID, config.deviceId);
   prefs.putString(K_ADMIN_PW, config.adminPassword);
   prefs.putBool(K_AP_OFF,     config.apAutoOff);
   prefs.putString(K_AP_PASS,  config.apPassword);

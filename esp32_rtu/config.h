@@ -22,6 +22,12 @@
 #define SIMULATE_SENSOR      0
 
 // ================================================================
+// Firmware
+// ================================================================
+#define FW_VERSION           "1.0.0"   // shown on the web page and in mDNS
+#define HTTP_PORT            80
+
+// ================================================================
 // Hardware
 // ================================================================
 // AHT25 I2C pins. Two wirings can be chosen on the Device Configuration
@@ -105,6 +111,9 @@
 // Runtime configuration (persisted in NVS)
 // ================================================================
 struct DeviceConfig {
+  // Network name: mDNS host name (http://<deviceId>.local) and DHCP host name
+  String   deviceId;
+
   // Web admin password (protects the configuration pages)
   String   adminPassword;
 
@@ -156,6 +165,15 @@ namespace ConfigStore {
 
   /** Device MAC address in standard notation, e.g. "A4:CF:12:34:56:78". */
   String macAddress();
+
+  /** Default Device ID: "rtu-" + last 6 MAC digits, e.g. "rtu-345678". */
+  String defaultDeviceId();
+
+  /**
+   * Make a valid Device ID (a DNS label): lowercase a-z, 0-9 and '-',
+   * at most 32 characters; '_', ' ' and '.' become '-'. Empty -> default.
+   */
+  String sanitizeDeviceId(const String& in);
 
   /** The I2C pins selected for the sensor (standard or alternative wiring). */
   inline int i2cSdaPin() { return config.i2cAltPins ? ALT_I2C_SDA_PIN : I2C_SDA_PIN; }

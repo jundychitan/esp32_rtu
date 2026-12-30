@@ -137,6 +137,7 @@ String messageBanner() {
   struct { const char* code; const char* text; bool error; } const MESSAGES[] = {
     {"ap_saved",       "AP password changed. The device is restarting - reconnect to the AP with the new password.", false},
     {"ap_settings_saved", "Access Point settings saved.", false},
+    {"id_saved",       "Device ID saved. The device is restarting - open it at its new .local address.", false},
     {"wifi_saved",     "Wi-Fi settings saved. Connecting... (clients on the AP may briefly disconnect)", false},
     {"wifi_forgotten", "Saved Wi-Fi network removed.", false},
     {"mqtt_saved",     "MQTT settings saved. Reconnecting to the broker...", false},
@@ -306,6 +307,7 @@ void handleRoot() {
  <tr><td>Sensor</td><td id='sens'>--</td></tr>
  <tr><td>Wi-Fi network</td><td id='wifi'>--</td></tr>
  <tr><td>Station IP</td><td id='ip'>--</td></tr>
+ <tr><td>Network name</td><td><a id='mdns' href='#'>--</a></td></tr>
  <tr><td>Signal (RSSI)</td><td id='rssi'>--</td></tr>
  <tr><td>Access Point</td><td id='ap'>--</td></tr>
  <tr><td>MQTT</td><td id='mqtt'>--</td></tr>
@@ -340,6 +342,7 @@ function refresh(){
   $('age').textContent=d.reading_age_s===null?'--':d.reading_age_s;
   $('wifi').textContent=d.wifi.connected?d.wifi.ssid:(d.wifi.ssid?'Connecting to '+d.wifi.ssid+'...':'Not configured');
   $('ip').textContent=d.wifi.ip||'--';
+  $('mdns').textContent=d.wifi.mdns;$('mdns').href=d.wifi.mdns;
   $('rssi').textContent=d.wifi.connected?d.rssi+' dBm':'--';
   $('ap').textContent=d.wifi.ap_active?'On \u00B7 '+d.wifi.ap_ssid+' ('+d.wifi.ap_ip+')':'Off (auto-off, Wi-Fi connected)';
   $('mqtt').textContent=d.mqtt;
@@ -554,6 +557,7 @@ void handleApiData() {
   wifi["ap_ssid"]   = config.apSsid;
   wifi["ap_ip"]     = WifiMgr::apIp();
   wifi["ap_active"] = WifiMgr::apIsActive();
+  wifi["mdns"]      = WifiMgr::mdnsUrl();
   doc["mqtt"]       = MqttMgr::stateText();
 
   // Sensor wiring for the Status table
@@ -581,6 +585,22 @@ void handleDevicePage() {
     h += F("<div class='msg err'>You are still using the default admin password. "
            "Please change it under <a href='#adminpw'>Admin Password</a> below.</div>");
   }
+
+  // ---- Device ID (mDNS name) ----
+  h += F("<div class='card'><h2>Network Name (mDNS)</h2><p>Open this device at: <b><a href='");
+  h += WifiMgr::mdnsUrl();
+  h += F("'>");
+  h += WifiMgr::mdnsUrl();
+  h += F("</a></b></p><form method='POST' action='/save/id'>"
+         "<label>Device ID</label><input name='device_id' maxlength='32' value='");
+  h += htmlEscape(config.deviceId);
+  h += F("'><p class='hint'>Lowercase letters a-z, digits and '-' (spaces and '_' become '-'). "
+         "Used as http://<i>device-id</i>.local and as the host name on your router. "
+         "Leave empty for the default (<i>");
+  h += ConfigStore::defaultDeviceId();
+  h += F("</i>). Works on Windows 10+, macOS, iOS and Linux; some Android phones do not "
+         "support .local names. The device restarts after saving.</p>"
+         "<button class='btn' type='submit'>Save Device ID</button></form></div>");
 
   // ---- Access Point ----
   h += F("<div class='card'><h2>Access Point</h2><p>Status: <b>");
@@ -723,6 +743,17 @@ function scan(){
 void handleApiScan() {
   if (server.hasArg("start")) WifiMgr::startScan();
   server.send(200, "application/json", WifiMgr::scanResultsJson());
+}
+
+void handleSaveId() {
+  const String id = ConfigStore::sanitizeDeviceId(server.arg("device_id"));
+  if (id == config.deviceId) return redirect("/device");   // nothing changed
+
+  config.deviceId = id;
+  ConfigStore::save();
+  Serial.printf("[WEB] Device ID changed to '%s' - restarting\n", id.c_str());
+  redirect("/device", "id_saved");
+  scheduleRestart();   // the DHCP host name is set at start-up
 }
 
 void handleSaveAp() {
@@ -987,6 +1018,7 @@ void handleSaveSettings() {
   config.recordIntervalMin = recInterval;
   ConfigStore::save();
 
+  WifiMgr::refreshMdns();  // name / location are announced in mDNS
   settingsChanged = true;  // the main loop restarts its read timer
   redirect("/settings", "settings_saved");
 }
@@ -1019,6 +1051,7 @@ void begin() {
   server.on("/save/mqtt",     HTTP_POST, protectPage(handleSaveMqtt,     "/device"));
   server.on("/save/password", HTTP_POST, protectPage(handleSavePassword, "/device"));
   server.on("/save/i2c",      HTTP_POST, protectPage(handleSaveI2c,      "/device"));
+  server.on("/save/id",       HTTP_POST, protectPage(handleSaveId,       "/device"));
   server.on("/restart",       HTTP_POST, protectPage(handleRestart,      "/device"));
   server.on("/factory-reset", HTTP_POST, protectPage(handleFactoryReset, "/device"));
 

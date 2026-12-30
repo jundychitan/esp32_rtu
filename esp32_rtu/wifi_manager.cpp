@@ -7,6 +7,7 @@
 #include "config.h"
 
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <ArduinoJson.h>
 
 namespace {
@@ -69,6 +70,30 @@ namespace {
     }
   }
 
+  bool mdnsUp = false;
+
+  /**
+   * Start (or restart) mDNS so the device can be opened as
+   * http://<deviceId>.local, on the AP and on the Wi-Fi network. An
+   * _http._tcp service record is announced too, with the sensor name,
+   * location, MAC and firmware version as TXT entries.
+   */
+  void startMdns() {
+    if (mdnsUp) MDNS.end();
+    if (!MDNS.begin(config.deviceId.c_str())) {
+      Serial.println("[MDNS] Failed to start");
+      mdnsUp = false;
+      return;
+    }
+    MDNS.addService("http", "tcp", HTTP_PORT);
+    MDNS.addServiceTxt("http", "tcp", "name",     config.sensorName.c_str());
+    MDNS.addServiceTxt("http", "tcp", "location", config.location.c_str());
+    MDNS.addServiceTxt("http", "tcp", "mac",      ConfigStore::macAddress().c_str());
+    MDNS.addServiceTxt("http", "tcp", "fw",       FW_VERSION);
+    mdnsUp = true;
+    Serial.printf("[MDNS] http://%s.local\n", config.deviceId.c_str());
+  }
+
   /** Begin connecting to the stored station network (non-blocking). */
   void beginStation() {
     if (config.staSsid.isEmpty()) return;
@@ -85,10 +110,13 @@ namespace WifiMgr {
 
 void begin() {
   WiFi.persistent(false);       // credentials are stored by ConfigStore, not the SDK
+  WiFi.setHostname(config.deviceId.c_str());   // DHCP host name (before WiFi.mode)
   WiFi.mode(WIFI_AP_STA);
   WiFi.setAutoReconnect(true);
 
   startAccessPoint();
+
+  startMdns();                  // reachable as <id>.local on the AP side too
 
   if (config.staSsid.isEmpty()) {
     Serial.println("[WIFI] No station network configured - AP only");
@@ -108,6 +136,7 @@ void begin() {
     wasConnected = true;
     Serial.printf("[WIFI] Connected to '%s', IP %s\n",
                   config.staSsid.c_str(), WiFi.localIP().toString().c_str());
+    startMdns();                // announce on the Wi-Fi network as well
   } else {
     Serial.println("[WIFI] Could not connect yet - will keep retrying in background");
   }
@@ -136,6 +165,7 @@ void loop() {
     wasConnected = connected;
     if (connected) {
       Serial.printf("[WIFI] Connected, IP %s\n", WiFi.localIP().toString().c_str());
+      startMdns();              // re-announce on the new connection
     } else {
       Serial.println("[WIFI] Station link lost");
       disconnectedSinceMs = now;
@@ -161,6 +191,8 @@ bool   staConnected() { return WiFi.status() == WL_CONNECTED; }
 String staIp()        { return staConnected() ? WiFi.localIP().toString() : String(""); }
 String apIp()         { return apActive ? WiFi.softAPIP().toString() : String(""); }
 bool   apIsActive()   { return apActive; }
+String mdnsUrl()      { return "http://" + config.deviceId + ".local"; }
+void   refreshMdns()  { startMdns(); }
 int    staRssi()      { return staConnected() ? WiFi.RSSI() : 0; }
 
 void startScan() {

@@ -8,6 +8,8 @@
  *     While it is on, the pages can be reached at http://192.168.4.1
  *   - If a station network is stored, the device joins it at boot and
  *     reconnects automatically whenever the link drops.
+ *   - mDNS: the pages can be opened as http://<deviceId>.local, and an
+ *     _http._tcp service is announced (TXT: name, location, mac, fw).
  *   - Asynchronous network scanning for the configuration page.
  */
 #pragma once
@@ -30,6 +32,12 @@ namespace WifiMgr {
 
   /** True while the Access Point is on (see the AP window in wifi_manager.cpp). */
   bool   apIsActive();
+
+  /** The mDNS address of the web pages, e.g. "http://rtu-345678.local". */
+  String mdnsUrl();
+
+  /** Re-announce mDNS (e.g. after the sensor name or location changed). */
+  void   refreshMdns();
   int    staRssi();
 
   /** Start an asynchronous scan (ignored if one is running). */

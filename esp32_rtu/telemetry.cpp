@@ -18,6 +18,7 @@ void fill(JsonDocument& doc) {
   // factory-programmed, unique address of the chip and never changes.
   doc["mac"]      = ConfigStore::macAddress();
   doc["device"]   = ConfigStore::macId();
+  doc["hostname"] = config.deviceId;     // mDNS: http://<hostname>.local
 
   // IP address on the station network (null while not connected). This is
   // the address the backend can use to open the device's web page.
