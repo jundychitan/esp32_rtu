@@ -634,14 +634,22 @@ void handleDevicePage() {
   h += F("</b></p><form method='POST' action='/save/i2c'>"
          "<label><input type='radio' name='i2c' value='std'");
   if (!config.i2cAltPins) h += F(" checked");
-  h += F("> Standard: SDA = GPIO21, SCL = GPIO22 (recommended)</label>"
-         "<label><input type='radio' name='i2c' value='alt'");
+  // The standard pins depend on the chip (see config.h)
+  h += "> Standard: SDA = GPIO" + String(I2C_SDA_PIN) + ", SCL = GPIO" + String(I2C_SCL_PIN);
+  h += ALT_PINS_HAVE_CAVEATS ? F(" (recommended)</label>") : F("</label>");
+  h += F("<label><input type='radio' name='i2c' value='alt'");
   if (config.i2cAltPins) h += F(" checked");
-  h += F("> Alternative: SDA = GPIO1, SCL = GPIO2</label>"
-         "<p class='hint'><b>Alternative wiring notes:</b> GPIO1 is the Serial TX pin, so the "
+  h += F("> Alternative: SDA = GPIO1, SCL = GPIO2</label>");
+#if ALT_PINS_HAVE_CAVEATS
+  h += F("<p class='hint'><b>Alternative wiring notes (ESP32):</b> GPIO1 is the Serial TX pin, so the "
          "Serial Monitor goes silent once the sensor starts. GPIO2 is a boot pin: if uploading "
          "fails, unplug the sensor wire from GPIO2 while uploading. On boards with an LED on "
-         "GPIO2, the LED may glow and readings may be unreliable. The device restarts after saving.</p>"
+         "GPIO2, the LED may glow and readings may be unreliable.</p>");
+#else
+  h += F("<p class='hint'>On the " CHIP_FAMILY ", both wirings use ordinary pins; choose the "
+         "one that suits your board.</p>");
+#endif
+  h += F("<p class='hint'>Chip: " CHIP_FAMILY ". The device restarts after saving.</p>"
          "<button class='btn' type='submit'>Save Wiring</button></form></div>");
 
   // ---- Admin password ----
@@ -856,7 +864,8 @@ void handleSaveI2c() {
 
   config.i2cAltPins = alt;
   ConfigStore::save();
-  Serial.printf("[WEB] I2C wiring changed to %s - restarting\n", alt ? "GPIO1/2" : "GPIO21/22");
+  Serial.printf("[WEB] I2C wiring changed to SDA=GPIO%d, SCL=GPIO%d - restarting\n",
+                ConfigStore::i2cSdaPin(), ConfigStore::i2cSclPin());
   redirect("/device", "i2c_saved");
   scheduleRestart();   // the I2C bus is set up once at start-up
 }

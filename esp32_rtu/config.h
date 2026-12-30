@@ -25,16 +25,32 @@
 // Hardware
 // ================================================================
 // AHT25 I2C pins. Two wirings can be chosen on the Device Configuration
-// page (stored in NVS, applied after a restart):
-//   Standard   : SDA = GPIO21, SCL = GPIO22   (recommended)
-//   Alternative: SDA = GPIO1,  SCL = GPIO2
-// GPIO1 is the Serial TX pin: with the alternative wiring the Serial
-// Monitor goes silent once the sensor starts. GPIO2 is a boot strapping
-// pin (and drives the on-board LED on many boards): see README.
-#define I2C_SDA_PIN          21      // standard SDA
-#define I2C_SCL_PIN          22      // standard SCL
-#define ALT_I2C_SDA_PIN      1       // alternative SDA (U0TXD)
-#define ALT_I2C_SCL_PIN      2       // alternative SCL (strapping pin)
+// page (stored in NVS, applied after a restart). The pins depend on the
+// chip the sketch is compiled for (Tools > Board in the Arduino IDE):
+//
+//                  ESP32 (ESP32-D0WD)        ESP32-S3
+//   Standard       SDA 21, SCL 22            SDA 8, SCL 9
+//   Alternative    SDA 1,  SCL 2  (caveats)  SDA 1, SCL 2  (free pins)
+//
+// On the ESP32, GPIO1 is the Serial TX pin (the Serial Monitor goes silent
+// once the sensor starts) and GPIO2 is a boot strapping pin that often
+// drives the on-board LED: see README. On the ESP32-S3, GPIO1 and GPIO2
+// are ordinary pins with no such side effects.
+#if CONFIG_IDF_TARGET_ESP32S3
+  #define CHIP_FAMILY          "ESP32-S3"
+  #define I2C_SDA_PIN          8       // standard SDA (S3 Arduino default)
+  #define I2C_SCL_PIN          9       // standard SCL
+  #define ALT_PINS_HAVE_CAVEATS 0      // GPIO1/2 are free pins on the S3
+#elif CONFIG_IDF_TARGET_ESP32
+  #define CHIP_FAMILY          "ESP32"
+  #define I2C_SDA_PIN          21      // standard SDA
+  #define I2C_SCL_PIN          22      // standard SCL
+  #define ALT_PINS_HAVE_CAVEATS 1      // GPIO1 = Serial TX, GPIO2 = strapping pin
+#else
+  #error "This sketch supports the ESP32 (ESP32-D0WD) and the ESP32-S3. Select one under Tools > Board."
+#endif
+#define ALT_I2C_SDA_PIN      1       // alternative SDA
+#define ALT_I2C_SCL_PIN      2       // alternative SCL
 #define RESET_BUTTON_PIN     0       // On-board BOOT button (active LOW)
 #define RESET_HOLD_MS        5000    // Hold BOOT this long => factory reset
 
@@ -106,7 +122,7 @@ struct DeviceConfig {
   String   mqttTopic;      // Base topic: data -> <topic>/data, status -> <topic>/status
 
   // Hardware
-  bool     i2cAltPins;     // false = GPIO21/22 (standard), true = GPIO1/2
+  bool     i2cAltPins;     // false = standard pins, true = GPIO1/2 (see above)
 
   // Main program settings
   String   sensorName;     // Friendly name of the sensor, e.g. "Freezer 1"

@@ -3,9 +3,10 @@
  *  ESP32 RTU - AHT25 Temperature / Humidity monitor with MQTT
  * ==================================================================
  *
- *  Board  : ESP32 Dev Module (ESP32-D0WD, "ESP32D")
- *  Sensor : AHT25 on I2C, 3.3 V. Standard SDA = GPIO21, SCL = GPIO22;
- *           alternative SDA = GPIO1, SCL = GPIO2 (Device Configuration page)
+ *  Board  : ESP32 Dev Module (ESP32-D0WD, "ESP32D") or ESP32S3 Dev Module
+ *  Sensor : AHT25 on I2C, 3.3 V. Standard SDA/SCL = GPIO21/22 on the ESP32,
+ *           GPIO8/9 on the ESP32-S3; alternative GPIO1/2 on both
+ *           (selectable on the Device Configuration page, see config.h)
  *
  *  Features
  *   - Wi-Fi in AP + Station mode (WIFI_AP_STA)

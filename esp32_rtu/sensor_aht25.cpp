@@ -82,8 +82,8 @@ bool begin() {
   const int scl = ConfigStore::i2cSclPin();
   Serial.printf("[SENSOR] I2C on SDA=GPIO%d, SCL=GPIO%d\n", sda, scl);
 
-  if (config.i2cAltPins) {
-    // GPIO1 is the Serial TX pin. Once I2C takes it over, nothing more
+  if (config.i2cAltPins && ALT_PINS_HAVE_CAVEATS) {
+    // ESP32: GPIO1 is the Serial TX pin. Once I2C takes it over, nothing more
     // reaches the Serial Monitor (log lines go nowhere, harmlessly).
     Serial.println("[SENSOR] Alternative wiring: Serial Monitor output stops here. "
                    "Use the web page for status.");

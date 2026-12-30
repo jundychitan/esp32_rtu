@@ -1,6 +1,6 @@
 # ESP32 RTU: AHT25 temperature/humidity monitor with MQTT
 
-An Arduino sketch for an ESP32 (ESP32-D0WD "ESP32D" dev boards). It:
+An Arduino sketch for the ESP32 (ESP32-D0WD "ESP32D" dev boards) and the ESP32-S3. It:
 
 - runs Wi-Fi in **AP + Station** mode. The Access Point is named after the device MAC address.
 - serves a **web interface** for live readings, device configuration and program settings.
@@ -23,16 +23,23 @@ default limits. The web page shows a yellow "Simulation mode" banner, and the MQ
 ## Wiring
 
 Choose one of two wirings on **Device Configuration → Sensor Wiring (I2C pins)**. The device restarts to
-apply a change. The default is *Standard*, and a factory reset returns to it.
+apply a change. The default is *Standard*, and a factory reset returns to it. The standard pins depend
+on the chip:
 
-| AHT25 | ESP32: Standard (recommended) | ESP32: Alternative |
-|-------|-------------------------------|--------------------|
-| VCC   | 3V3                           | 3V3                |
-| GND   | GND                           | GND                |
-| SDA   | GPIO 21                       | GPIO 1             |
-| SCL   | GPIO 22                       | GPIO 2             |
+| AHT25 | ESP32-D: Standard (recommended) | ESP32-S3: Standard | Alternative (both chips) |
+|-------|---------------------------------|--------------------|--------------------------|
+| VCC   | 3V3                             | 3V3                | 3V3                      |
+| GND   | GND                             | GND                | GND                      |
+| SDA   | GPIO 21                         | GPIO 8             | GPIO 1                   |
+| SCL   | GPIO 22                         | GPIO 9             | GPIO 2                   |
 
-**Caveats of the alternative wiring (GPIO 1 / GPIO 2)**
+The sketch picks the pins when it is compiled, from the board selected under *Tools → Board*. It stops
+with an error for any chip other than the ESP32 and the ESP32-S3.
+
+**On the ESP32-S3**, GPIO 1 and GPIO 2 are ordinary pins, so both wirings work without side effects.
+The caveats below apply only to the ESP32-D.
+
+**Caveats of the alternative wiring on the ESP32-D (GPIO 1 / GPIO 2)**
 
 - **GPIO 1 is the Serial TX pin** (USB serial). After the sensor starts, nothing more appears in the
   Serial Monitor; use the web page for status. Boot messages still go out on GPIO 1 for a moment at
@@ -46,8 +53,9 @@ apply a change. The default is *Standard*, and a factory reset returns to it.
 - Uploading also uses GPIO 1. If an upload fails with the sensor connected, disconnect it while
   uploading.
 
-If neither wiring suits your board, other free pins also work. Change `I2C_SDA_PIN` / `I2C_SCL_PIN`
-(or the `ALT_` pair) in `esp32_rtu/config.h`. Good choices are GPIO 25/26 or 32/33.
+If neither wiring suits your board, other free pins also work. In `esp32_rtu/config.h`, change
+`I2C_SDA_PIN` / `I2C_SCL_PIN` in your chip's section, or the `ALT_` pair. Good choices are GPIO 25/26
+or 32/33 on the ESP32-D, and GPIO 4/5 or 10/11 on the ESP32-S3.
 
 The Monitor page's Status table shows which pins are in use and whether the sensor was found.
 
@@ -62,7 +70,10 @@ The Monitor page's Status table shows which pins are in use and whether the sens
    - **PubSubClient** by Nick O'Leary
    - **ArduinoJson** by Benoit Blanchon (**version 7.x**)
 3. **Open the sketch**: open `esp32_rtu/esp32_rtu.ino`. The IDE opens all of the module tabs with it.
-4. **Choose the board**: *Tools → Board → esp32 → ESP32 Dev Module*. Then pick the COM/serial port under *Tools → Port*.
+4. **Choose the board**: *Tools → Board → esp32 →* **ESP32 Dev Module** for an ESP32-D board, or
+   **ESP32S3 Dev Module** for an ESP32-S3 board. Then pick the COM/serial port under *Tools → Port*.
+   The sensor pins follow the board you select (see [Wiring](#wiring)). On an ESP32-S3 connected through
+   its native USB port, set *Tools → USB CDC On Boot → Enabled* so the Serial Monitor shows the log.
 5. Click **Upload**. Open the *Serial Monitor* at **115200 baud** to watch the log.
 
 > If the upload stalls at `Connecting....`, hold the board's **BOOT** button until the upload starts.
